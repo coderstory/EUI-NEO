@@ -940,6 +940,70 @@ public:
         return height;
     }
 
+    // ── 分段测高缝（DevDesk debt398）────────────────────────────────────
+    // 预览首帧只精测可见段、屏外段按近似高渐进补测（先出画，滚动条后台刷到位）。
+    // 三件：块数 / 段边界 / 区间精确高——区间高与 estimateHeight 同口径可加：
+    // Σ段高 + 段间 gap = 整篇高（末块无尾 gap）。
+    static std::size_t blockCount(const std::string& markdown) {
+        return detail::cachedMarkdownDocument(markdown)->blocks.size();
+    }
+
+    // 段边界（含首 0 与末 n）：目标每段 targetBlocks 块；边界恰落在表格行组
+    // 内部时顺延到该组末尾（表格按行组整体估高，切开会让整体/分段高对不上）。
+    static std::vector<std::size_t> blockSegmentBoundaries(const std::string& markdown,
+                                                           std::size_t targetBlocks) {
+        const std::vector<detail::MarkdownBlock>& blocks =
+            detail::cachedMarkdownDocument(markdown)->blocks;
+        std::vector<std::size_t> bounds;
+        bounds.push_back(0);
+        if (targetBlocks == 0 || blocks.empty()) {
+            if (!blocks.empty()) bounds.push_back(blocks.size());
+            return bounds;
+        }
+        std::size_t next = targetBlocks;
+        while (next < blocks.size()) {
+            std::size_t cut = next;
+            while (cut < blocks.size() &&
+                   blocks[cut].kind == detail::MarkdownBlockKind::TableRow &&
+                   cut > 0 && blocks[cut - 1].kind == detail::MarkdownBlockKind::TableRow) {
+                ++cut;
+            }
+            if (cut >= blocks.size()) break;
+            bounds.push_back(cut);
+            next = cut + targetBlocks;
+        }
+        bounds.push_back(blocks.size());
+        return bounds;
+    }
+
+    // [begin,end) 精确估高 = Σ块高 + 段内 blockGap（末块不含尾 gap）。
+    // 调用方按 blockSegmentBoundaries 切段（保证表格行组不被切开）。
+    static float estimateHeightRange(const std::string& markdown, std::size_t begin,
+                                     std::size_t end, float width,
+                                     const MarkdownStyle& style = MarkdownStyle()) {
+        const std::shared_ptr<const detail::MarkdownDocument> document =
+            detail::cachedMarkdownDocument(markdown);
+        const std::vector<detail::MarkdownBlock>& blocks = document->blocks;
+        if (begin >= end || begin >= blocks.size()) return 0.0f;
+        end = std::min(end, blocks.size());
+        float height = 0.0f;
+        for (std::size_t index = begin; index < end; ++index) {
+            if (blocks[index].kind == detail::MarkdownBlockKind::TableRow) {
+                std::size_t groupEnd = index + 1;
+                while (groupEnd < end &&
+                       blocks[groupEnd].kind == detail::MarkdownBlockKind::TableRow) {
+                    ++groupEnd;
+                }
+                height += estimateTableHeight(blocks, index, groupEnd, width, style);
+                index = groupEnd - 1;
+            } else {
+                height += estimateBlockHeight(blocks[index], width, style);
+            }
+            if (index + 1 < end) height += style.blockGap;
+        }
+        return height;
+    }
+
     // ── 页内搜索缝（显示文本域）────────────────────────────────────────
     // 背景：搜索高亮若按「源码字节偏移 + charsPerLine 近似模型」反推矩形，对 CJK
     // （字宽 ≈ fontSize 而非 0.56×）与英文词边界折行完全失准——高亮块与文本整行
@@ -1246,6 +1310,15 @@ public:
         return *this;
     }
 
+    // 块高预置缝（DevDesk debt398 分段测高）：返回 > 0 的块直接用该高建包装
+    // 几何（不测量文本布局、不建 content）；返回 0 = 正常精测。表格行组需整组
+    // 返回 > 0 才走预置（组内任一行返回 0 则整组精测）。调用方负责让预置高与
+    // 最终精确高在段表收敛时对齐（总高同源）。
+    MarkdownBuilder& blockHeightHint(std::function<float(std::size_t)> fn) {
+        hintFn_ = std::move(fn);
+        return *this;
+    }
+
     void build() {
         const std::shared_ptr<const detail::MarkdownDocument> document = parsedDocument();
         const std::vector<detail::MarkdownBlock>& blocks = document->blocks;
@@ -1274,6 +1347,38 @@ public:
                 for (std::size_t index = 0; index < blocks.size(); ++index) {
                     if (index > 0) {
                         flowCursorY_ += style_.blockGap;  // 列 gap 计入游标
+                    }
+                    // debt398 分段测高：未测段块只建包装几何（近似高），跳过布局
+                    // 测量与 content；hint 返回 0 = 正常精测。表格行组按整组判。
+                    if (hintFn_) {
+                        if (blocks[index].kind == detail::MarkdownBlockKind::TableRow) {
+                            std::size_t groupEnd = index + 1;
+                            while (groupEnd < blocks.size() &&
+                                   blocks[groupEnd].kind == detail::MarkdownBlockKind::TableRow) {
+                                ++groupEnd;
+                            }
+                            float groupH = 0.0f;
+                            bool allHinted = true;
+                            for (std::size_t row = index; row < groupEnd; ++row) {
+                                const float h = hintFn_(row);
+                                if (h <= 0.0f) {
+                                    allHinted = false;
+                                    break;
+                                }
+                                groupH += h;
+                            }
+                            if (allHinted && groupH > 0.0f) {
+                                renderBlockHint(blocks[index], index, groupH);
+                                index = groupEnd - 1;
+                                continue;
+                            }
+                        } else {
+                            const float hint = hintFn_(index);
+                            if (hint > 0.0f) {
+                                renderBlockHint(blocks[index], index, hint);
+                                continue;
+                            }
+                        }
                     }
                     if (blocks[index].kind == detail::MarkdownBlockKind::TableRow) {
                         std::size_t end = index + 1;
@@ -2511,6 +2616,22 @@ private:
         return textHeight;
     }
 
+    // debt398 段高预置：近似高块只留包装几何（显式高 + margin，几何口径同
+    // renderBlock），不测量文本、不建 content。表格行组按组一次建包装
+    // （组高 = Σ行预置高，与 renderTable 的列高口径一致）。
+    void renderBlockHint(const detail::MarkdownBlock& block, std::size_t index, float height) {
+        const std::string partId = id_ + ".block." + std::to_string(index);
+        const float quoteInset = static_cast<float>(std::max(0, block.quoteDepth)) * 8.0f;
+        const float listInset = static_cast<float>(std::max(0, block.listDepth - 1)) * style_.listIndent;
+        const float contentWidth = std::max(0.0f, width_ - quoteInset - listInset);
+        advanceFlow(height);
+        ui_.stack(partId)
+            .width(contentWidth)
+            .height(height)
+            .margin(quoteInset + listInset, 0.0f, 0.0f, 0.0f)
+            .build();
+    }
+
     void renderBlock(const detail::MarkdownBlock& block, std::size_t index) {
         detail::markdownPerfStats().countBlockKind(block.kind);
         const std::string partId = id_ + ".block." + std::to_string(index);
@@ -3045,6 +3166,8 @@ private:
     // bug382 视口裁剪态：cullBottom_ <= cullTop_ = 关闭（默认）。
     float cullTop_ = 0.0f;
     float cullBottom_ = -1.0f;
+    // debt398 分段测高：块高预置（未测段近似高，见 blockHeightHint）。
+    std::function<float(std::size_t)> hintFn_;
     // bug399 round7：同块 estimate（inlineRunsHeight）与 render（renderInlineRuns）
     // 紧邻调用同一布局键——快照复用，免每帧第二次键构造 + 查找（53KB 实测 ~3.5ms/帧）。
     struct InlineLayoutSnapshot {
