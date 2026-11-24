@@ -57,6 +57,10 @@ public:
     }
     InputBuilder& placeholder(std::string value) { placeholder_ = std::move(value); return *this; }
     InputBuilder& multiline(bool value = true) { multiline_ = value; return *this; }
+    /** @brief 只读开关，默认关：开启后拦截一切文本变更（字符输入、IME 合成与
+     *  提交、粘贴、删除/退格、剪切、撤销/重做、多行回车换行），保留焦点、光标
+     *  移动与选择、复制和滚动；关闭时既有行为不变。 */
+    InputBuilder& readOnly(bool value = true) { readOnly_ = value; return *this; }
     /** @brief 多行输入溢出时显示垂直滚动条，默认关闭；不影响滚轮和光标跟随。 */
     InputBuilder& scrollbar(bool value = true) { scrollbar_ = value; return *this; }
     /** @brief 多行软换行开关，默认开（need263 F-19 换行旋钮）：关闭后超宽逻辑行
@@ -132,6 +136,7 @@ public:
         const float scrollbarGutter = scrollbarWidth > 0.0f ? scrollbarWidth + 4.0f : 0.0f;
         const float textWidth = std::max(0.0f, width_ - inset * 2.0f - scrollbarGutter);
         const bool allowMultiline = multiline_;
+        const bool readOnly = readOnly_;
         const std::function<void(const std::string&)> onChange = onChange_;
         const std::function<void()> onEnter = onEnter_;
         const std::function<void()> onCancel = onCancel_;
@@ -254,7 +259,7 @@ public:
                             layout.maxVerticalScroll);
                     });
                 }
-                hit.onKeyEvent([&state, allowMultiline, onChange, onEnter, onCancel, onKeyEvent, width, inset, fontSize, fontFamily, textHeight](const core::KeyEvent& event) {
+                hit.onKeyEvent([&state, allowMultiline, readOnly, onChange, onEnter, onCancel, onKeyEvent, width, inset, fontSize, fontFamily, textHeight](const core::KeyEvent& event) {
                         // 用户 passthrough 先于内置编辑：返回 true 已消费，跳过内置处理。
                         if (onKeyEvent && onKeyEvent(event)) {
                             return true;
@@ -277,6 +282,9 @@ public:
                             (event.key == core::InputKey::Y ||
                              (event.modifiers.shift && event.key == core::InputKey::Z));
                         if (undo || redo) {
+                            if (readOnly) {
+                                return true;
+                            }
                             if (!state.compositionText.empty()) {
                                 state.compositionText.clear();
                                 ++state.compositionRevision;
@@ -312,7 +320,7 @@ public:
                         } else if (shortcut && event.key == core::InputKey::C) {
                             InputModel::copySelection(state);
                         } else if (shortcut && event.key == core::InputKey::X) {
-                            if (InputModel::hasTextSelection(state)) {
+                            if (!readOnly && InputModel::hasTextSelection(state)) {
                                 InputModel::copySelection(state);
                                 InputModel::pushUndoState(state);
                                 InputModel::eraseSelection(state);
@@ -341,11 +349,11 @@ public:
                                 InputModel::moveCursorTo(state, static_cast<int>(state.text.size()), event.modifiers.shift);
                             }
                         } else if (event.key == core::InputKey::Delete) {
-                            if (InputModel::hasTextSelection(state)) {
+                            if (!readOnly && InputModel::hasTextSelection(state)) {
                                 InputModel::pushUndoState(state);
                                 InputModel::eraseSelection(state);
                                 changed = true;
-                            } else if (state.cursor < static_cast<int>(state.text.size())) {
+                            } else if (!readOnly && state.cursor < static_cast<int>(state.text.size())) {
                                 const int next = InputModel::nextCursorIndex(state, fontFamily, fontSize, allowMultiline, std::max(0.0f, width - inset * 2.0f));
                                 InputModel::pushUndoState(state);
                                 state.text.erase(static_cast<std::size_t>(state.cursor), static_cast<std::size_t>(next - state.cursor));
@@ -353,11 +361,11 @@ public:
                                 changed = true;
                             }
                         } else if (event.key == core::InputKey::Backspace) {
-                            if (InputModel::hasTextSelection(state)) {
+                            if (!readOnly && InputModel::hasTextSelection(state)) {
                                 InputModel::pushUndoState(state);
                                 InputModel::eraseSelection(state);
                                 changed = true;
-                            } else if (state.cursor > 0) {
+                            } else if (!readOnly && state.cursor > 0) {
                                 const int previous = InputModel::prevCursorIndex(state, fontFamily, fontSize, allowMultiline, std::max(0.0f, width - inset * 2.0f));
                                 InputModel::pushUndoState(state);
                                 state.text.erase(static_cast<std::size_t>(previous), static_cast<std::size_t>(state.cursor - previous));
@@ -368,9 +376,11 @@ public:
                             }
                         } else if (event.key == core::InputKey::Enter) {
                             if (allowMultiline) {
-                                InputModel::pushUndoState(state);
-                                InputModel::insertAtCursor(state, "\n");
-                                changed = true;
+                                if (!readOnly) {
+                                    InputModel::pushUndoState(state);
+                                    InputModel::insertAtCursor(state, "\n");
+                                    changed = true;
+                                }
                             } else if (onEnter) {
                                 onEnter();
                             }
@@ -395,7 +405,10 @@ public:
                         }
                         return handled;
                     })
-                    .onTextInput([&state, allowMultiline, onChange, width, inset, fontSize, fontFamily](const core::TextInputEvent& event) {
+                    .onTextInput([&state, allowMultiline, onChange, width, inset, fontSize, fontFamily, readOnly](const core::TextInputEvent& event) {
+                        if (readOnly) {
+                            return;
+                        }
                         state.followCaret = true;
                         bool changed = false;
                         const std::string nextComposition = event.composing
@@ -600,6 +613,7 @@ private:
     bool multiline_ = false;
     bool scrollbar_ = false;
     bool softWrap_ = true;
+    bool readOnly_ = false;
     float width_ = 260.0f;
     float height_ = 44.0f;
     float x_ = 0.0f;
