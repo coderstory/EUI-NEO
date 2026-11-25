@@ -106,6 +106,25 @@ BOOL restorePerPixelAlpha(HWND hwnd) {
 
 namespace core::platform {
 
+// bug468：磨砂档产品标「磨砂+半透明叠加，桌面透出 20%」。DWM 接管 SYSTEMBACKDROP
+// 后 GLFW 逐像素 α 失效（bug266），均匀层叠（WS_EX_LAYERED + LWA_ALPHA）是 24H2 上
+// 唯一实测可达的叠加：204/255 = 80% 不透明 = 桌面透出 20%（POC 像素采样，见池卡）。
+constexpr BYTE kMaterialWindowAlpha = 204;
+
+void applyMaterialWindowOpacity(HWND hwnd, BYTE alpha) {
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (alpha >= 255) {
+        if (ex & WS_EX_LAYERED) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED);
+        }
+        return;
+    }
+    if ((ex & WS_EX_LAYERED) == 0) {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+    }
+    SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
+}
+
 // debt268 P2-2：窗口销毁路径清 per-hwnd 材质态（window_backend.cpp destroyWindow
 // 在 glfwDestroyWindow 前调用，与 uninstallChromeHitTest 同缝）。HWND 数值销毁后
 // 会被系统复用，残留标记让复用窗误判「已挂材质」→ 半透档被误写 SYSTEMBACKDROP
@@ -177,6 +196,8 @@ bool applyWindowEffect(void* nativeWindowHandle, WindowEffect effect) {
             return false;
         }
         setMaterialApplied(hwnd, materialAppliedAfter(transition));
+        // bug468：材质生效后补均匀 80% 叠加（磨砂+半透明，桌面透出 20%）
+        applyMaterialWindowOpacity(hwnd, kMaterialWindowAlpha);
         break;
     }
     case BackdropTransition::ReleaseMaterial: {
@@ -204,6 +225,8 @@ bool applyWindowEffect(void* nativeWindowHandle, WindowEffect effect) {
             }
         }
         setMaterialApplied(hwnd, materialAppliedAfter(transition));
+        // bug468：退出材质档 = 回实色/逐像素两档共用态；摘掉磨砂叠加层
+        applyMaterialWindowOpacity(hwnd, 255);
         break;
     }
     case BackdropTransition::KeepUntouched:

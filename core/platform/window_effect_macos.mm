@@ -403,14 +403,16 @@ namespace {
 // —— 材质 alpha 取值（唯一改动点，便于实机再微调）——
 // ⚠️ 与宿主 clearColor alpha 是**两层叠加**，调观感时只能动一层：
 //   窗口最终不透明度 ≈ clearColorAlpha + (1 − clearColorAlpha) × materialAlphaValue
-// 宿主（DevDesk settings_config.cpp windowEffectAlpha）：off 1.0 / 半透 0.85 /
-// 磨砂 0.55（磨砂档材质 alpha = kMaterialAlpha = 1.0，透明度只由 clearColor 定）。
+// 宿主（DevDesk settings_config.cpp windowEffectAlpha）：off 1.0 / 半透 0.80 /
+// 磨砂 0.15。
 // 半透档：DevDesk 映射 WindowEffect::None（显式关 backdrop）→ 材质视图整条摘除
 // → kTranslucentMaterialAlpha 在 DevDesk 的半透档**不参与合成**，该档观感 100%
 // 由 clearColor alpha 决定（要更不透明只能改 DevDesk 侧那个数）。此值仅在宿主
 // 显式请求 WindowEffect::Transparent 档时生效。
 constexpr float kTranslucentMaterialAlpha = 0.4f;
-constexpr float kMaterialAlpha = 0.95f;
+// bug468 产品标：磨砂=「磨砂+半透明叠加，桌面透出 20%」——材质视图 80% 不透明，
+// 叠加 DevDesk 磨砂 clearColor 0.15 后合计桌面透出 ≈17%（推算，Mac 未真机验）。
+constexpr float kMaterialAlpha = 0.80f;
 
 // 关联对象键：状态按窗口各存一份（进程级单例会让多窗互抢同一视图——桌宠子窗
 // apply(None) 曾把主窗已挂的材质视图摘走，真机取证见提交说明）
@@ -647,7 +649,7 @@ NSVisualEffectView* materialViewFor(NSWindow* nsWindow, bool create) {
         // classic 材质组合（设计 §5.2；⚠️ 材质观感待 Mac 实机定，spec §13-2）：
         // HUDWindow 深色高对比 / UnderWindowBackground 通用背景二选一（可换）
         [view setMaterial:NSVisualEffectMaterialHUDWindow];
-        [view setBlendingMode:NSVisualEffectBlendingModeWithinWindow];
+        [view setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
         [view setState:NSVisualEffectStateActive];
         [view setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
         objc_setAssociatedObject(nsWindow, kMaterialViewKey, view,
@@ -666,7 +668,7 @@ NSVisualEffectView* titleBarMaterialViewFor(NSWindow* nsWindow, bool create) {
     if (view == nil && create) {
         view = [[EUIPassthroughMaterialView alloc] initWithFrame:NSZeroRect];
         [view setMaterial:NSVisualEffectMaterialHUDWindow];
-        [view setBlendingMode:NSVisualEffectBlendingModeWithinWindow];
+        [view setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
         [view setState:NSVisualEffectStateActive];
         // 贴在标题栏那一条：宽度跟随窗口、下边距弹性 → 窗口变高时留在顶部
         [view setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
