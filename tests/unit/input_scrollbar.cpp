@@ -20,6 +20,12 @@ int main() {
     if (ui.find("field.scrollbar.thumb")) return 1;
     compose(true);
     auto& state = ui.state<Model::InputState>("field");
+    // d1f55a3 起程序赋值且未聚焦时光标置 0（旧口径文末）。本用例的拖拽/
+    // 滚轮/键盘断言以「光标在文末」为起点编写，显式恢复该起点。
+    state.cursor = static_cast<int>(value.size());
+    state.selectionStart = state.cursor;
+    state.selectionEnd = state.cursor;
+    compose(true);
     auto* thumb = ui.find("field.scrollbar.thumb");
     auto* track = ui.find("field.scrollbar.track");
     auto* viewport = ui.find("field.textViewport");

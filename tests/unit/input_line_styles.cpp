@@ -165,6 +165,13 @@ int testUiIntegration() {
 
     compose();
     Model::InputState& state = ui.state<Model::InputState>("field");
+    // d1f55a3 起程序赋值且未聚焦时光标置 0（旧口径文末）。本用例以
+    // 「首帧跟随光标滚到末行、再钉回顶部从 0 计数」为起点，显式把光标置于
+    // 文末并重组一次复现该起点，避免把光标口径变化误判成缓存失效。
+    state.cursor = static_cast<int>(value.size());
+    state.selectionStart = state.cursor;
+    state.selectionEnd = state.cursor;
+    compose();
     // 首帧 followCaret 把视口滚到末行；钉住窗口后再开始计数。
     state.followCaret = false;
     state.verticalScroll = 0.0f;

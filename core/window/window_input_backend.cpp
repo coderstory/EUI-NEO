@@ -96,9 +96,15 @@ void getCursorPosition(Handle window, double& x, double& y) {
 #endif
 #include <GLFW/glfw3.h>
 
+#include <cmath>
+
 namespace core::window {
 
 namespace {
+
+// bug351：非有限/空句柄归一用的「窗口外」哨兵（与 SDL 分支 kPointerOutsideWindow
+// 同值同义）。
+constexpr double kPointerOutsideWindow = -1000000.0;
 
 core::InputKey mapGlfwKey(int key) {
     if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) {
@@ -194,7 +200,21 @@ core::PointerButton mapGlfwButton(int button) {
 } // namespace
 
 void getCursorPosition(Handle window, double& x, double& y) {
+    // bug351 防御：glfw 的 _glfwInputCursorPos 对非有限坐标断言（x/y 落在
+    // ±FLT_MAX 外即 abort）。合成事件（CGEvent POST 注入）坐标越界时断言在
+    // glfw 内部先炸，EUI 回调拿不到；NDEBUG（Release）下断言被编译掉，非有限
+    // 坐标会流进指针态并污染 hit-test。这里对 EUI 自有的读/写面做兜底：
+    // 空句柄与 glfw 取点后的非有限值一律归一为「窗口外」，不向上游传播。
+    if (window == nullptr) {
+        x = kPointerOutsideWindow;
+        y = kPointerOutsideWindow;
+        return;
+    }
     glfwGetCursorPos(static_cast<GLFWwindow*>(window), &x, &y);
+    if (!std::isfinite(x) || !std::isfinite(y)) {
+        x = kPointerOutsideWindow;
+        y = kPointerOutsideWindow;
+    }
 }
 
 void installInputCallbacks(Handle window) {
@@ -218,6 +238,13 @@ void installInputCallbacks(Handle window) {
         core::queueScrollInput(currentWindow, xoffset, yoffset);
     });
     glfwSetCursorPosCallback(glfwWindow, [](GLFWwindow* currentWindow, double x, double y) {
+        // bug351：合成 mouseMoved 注入越界坐标时 glfw 内部 _glfwInputCursorPos
+        // 断言先 abort（断言在 glfw 侧，本回调到不了）；NDEBUG（Release）下断言
+        // 被编译掉，非有限坐标会流入指针态污染 hit-test。这层兜底把非有限
+        // 坐标丢弃在 EUI 边界，不让其进入 queuePointerMotion。
+        if (!std::isfinite(x) || !std::isfinite(y)) {
+            return;
+        }
         const core::detail::PointerState& state = core::detail::pointerState(currentWindow);
         core::queuePointerMotion(currentWindow, x, y, state.buttons,
                                  core::detail::currentModifiers(currentWindow));
