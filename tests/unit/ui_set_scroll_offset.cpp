@@ -14,8 +14,10 @@
 //  3) pending 消费后清空（跨帧无残留；含 onChange 重入 setScrollOffset 的
 //     take-and-clear 保护——审计 major 的迭代器失效/无限增长防护）
 //  4) 本帧元素树无该 id → 请求丢弃（不排队跨帧；其他合法请求不连坐）
-//  5) init-only 语义不被破坏：未调 setScrollOffset 的 scrollView，DSL
-//     `.offset()` 仍只首帧生效（回归）
+//  5) 受控 offset 语义（原「init-only」已于 ff1e757「synchronize controlled
+//     scroll offsets」改为受控：DSL .offset() 变更=程序跳转，未变更=不覆盖）；
+//     本段锁两条：变化即程序跳转生效且不触发 onChange；未变化的配置值不覆盖
+//     用户/程序已落定的 offset（回归）
 
 #include "components/scrollview.h"
 #include "core/dsl.h"
@@ -235,21 +237,33 @@ bool testAbsentIdDropped() {
     return g_failures == 0;
 }
 
-bool testInitOnlySemanticsPreserved() {
+bool testControlledOffsetSemantics() {
     Env env;
-    // 帧 1：DSL .offset(50) → 首帧 init 采纳 → instance 50（init 不触发 onChange）
+    // 帧 1：DSL .offset(50) 首帧 init → instance 50（init 不触发 onChange）
     env.frameWithScroll(50.0f);
     CHECK(env.changedCount == 0);
-    // 帧 2：DSL .offset(0) → init-only 语义：已初始化 → 不覆盖 instance（保持 50）
+    // 帧 2：DSL .offset(0) 与上次配置 50 不同 = 程序跳转 → instance 落到 0，
+    // 视口失效重绘但不额外 onChange（docs/组件.md「重新 compose 时，改变 offset
+    // 会更新已有 Runtime scroll state，而不只设置首次位置」+「程序更新…不额外
+    // 调用 onChange」；实现见 runtime_state_bindings.h syncOwnedScrollState）。
     env.frameWithScroll(0.0f);
-    CHECK(env.changedCount == 0);
-    // 帧 3：setScrollOffset(50) → 与 instance 相同 → closeEnough 早返回 → 不触发。
-    // 若 init-only 被破坏（帧 2 把 instance 覆盖成 0），这里会假阳性触发。
+    CHECK_MSG(env.changedCount == 0, "程序跳转（DSL offset 变更）不应额外触发 onChange");
+    // 帧 3：此刻 instance=0 → setScrollOffset(50) 与 0 不同 → 如实送达 → onChange。
+    // 这一条反过来证伪旧「init-only 保持 50」假定：若仍持 50 则 closeEnough 早返回。
     env.frameSet(50.0f);
-    CHECK_MSG(env.changedCount == 0, "init-only 语义回归：已初始化后 DSL 值不覆盖 instance");
-    // 帧 4：不同值如实送达
-    env.frameSet(80.0f);
+    CHECK_MSG(env.changedCount == 1, "DSL offset 变更必须真实改写 Runtime scroll state");
+    CHECK(near(env.lastValue, 50.0f));
+    // 帧 4：DSL .offset(0) 与 configuredOffset 相同 → 不覆盖已落定的 50
+    // （docs：「未改变的配置值也不会覆盖用户正在进行的滚动」）。
+    env.frameWithScroll(0.0f);
     CHECK(env.changedCount == 1);
+    // 帧 5：再 set 同一个 50 → closeEnough 早返回，不再触发——证明帧 4 没把
+    // offset 打回 0（未变化配置不覆盖是这条断言的可观测面）。
+    env.frameSet(50.0f);
+    CHECK_MSG(env.changedCount == 1, "未变化的 DSL 配置值不得覆盖已落定的 offset");
+    // 帧 6：不同值如实送达
+    env.frameSet(80.0f);
+    CHECK(env.changedCount == 2);
     CHECK(near(env.lastValue, 80.0f));
     return g_failures == 0;
 }
@@ -267,7 +281,7 @@ int main() {
         {"pending_cleared_across_frames", testPendingClearedAcrossFrames},
         {"reentrant_set_from_onchange", testReentrantSetFromOnChange},
         {"absent_id_dropped", testAbsentIdDropped},
-        {"init_only_semantics_preserved", testInitOnlySemanticsPreserved},
+        {"controlled_offset_semantics", testControlledOffsetSemantics},
     };
     int passed = 0;
     for (const auto& test : kTests) {

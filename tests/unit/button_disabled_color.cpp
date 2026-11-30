@@ -2,6 +2,13 @@
 #include <cmath>
 #include <iostream>
 
+// 文案节点 id 契约（2026-11-30 bug#515）：build() 的文案走「逐态双文本」——
+// 常态节点恒为 `<id>.text.normal`（hover 时渐隐），hover 节点 `<id>.text.hover`
+// 渐显（components/button.h:269-297）。单 `.text` 节点分支只在 textHover/
+// textPressed 双向透明时可达，而 core::Color 默认 alpha=1 使判定恒真，因此
+// 单 `.text` 节点实际不存在；同批 button_icon_only_text.cpp 已按 `.text.normal`
+// 实证锁定该契约（并在 DevDesk agent_module.cpp 侧对齐同名 id）。本用例只读颜色，
+// 断言面随之落到 `.text.normal`，不改产品的逐态拆层。
 int main() {
     core::dsl::Ui ui;
 
@@ -30,7 +37,7 @@ int main() {
 
     // 正常态：文字颜色原样。
     compose(false);
-    auto* normal = ui.find("btn.text");
+    auto* normal = ui.find("btn.text.normal");
     auto* normalIcon = ui.find("btn.icon");
     if (!normal || !sameColor(normal->textColor, 0.10f, 0.12f, 0.16f, 1.0f)) {
         std::cerr << "Enabled button text color changed unexpectedly\n";
@@ -43,7 +50,7 @@ int main() {
 
     // disabled 默认置灰：现有 text 色 40% 透明度（alpha 同比缩放）。
     compose(true);
-    auto* gray = ui.find("btn.text");
+    auto* gray = ui.find("btn.text.normal");
     if (!gray || !sameColor(gray->textColor, 0.10f, 0.12f, 0.16f, 0.40f)) {
         std::cerr << "Disabled button must gray text to 40% opacity\n";
         return 3;
@@ -55,7 +62,7 @@ int main() {
 
     // disabledTextColor 覆盖：完全使用传入色。
     compose(true, true, core::Color{0.5f, 0.5f, 0.55f, 0.8f}, "btn2");
-    auto* overridden = ui.find("btn2.text");
+    auto* overridden = ui.find("btn2.text.normal");
     if (!overridden || !sameColor(overridden->textColor, 0.5f, 0.5f, 0.55f, 0.8f)) {
         std::cerr << "disabledTextColor override was not applied\n";
         return 5;
