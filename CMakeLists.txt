@@ -325,6 +325,17 @@ else()
     list(APPEND CORE_SOURCES core/platform/power_events_stub.cpp)
 endif()
 
+# 全局热键（DevDesk need#556 全局快捷键系统）：Windows 走 RegisterHotKey +
+# 专用泵线程；macOS 走 addGlobalMonitor/RegisterEventHotKey（批 4 落地，
+# 先以 stub 编译保两仓 CI 绿）；其余平台走 stub（注册恒 false，宿主按占用降级）
+if(WIN32)
+    list(APPEND CORE_SOURCES core/hotkey/global_hotkey_win.cpp)
+elseif(APPLE)
+    list(APPEND CORE_SOURCES core/hotkey/global_hotkey_stub.cpp)  # 批 4 换 _macos.mm
+else()
+    list(APPEND CORE_SOURCES core/hotkey/global_hotkey_stub.cpp)
+endif()
+
 # -----------------------------------------------------------------------------
 # Core library target
 # -----------------------------------------------------------------------------

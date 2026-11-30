@@ -28,6 +28,7 @@
 #include "core/app/frame_pacing.h"
 #include "core/app/main_window_runtime.h"
 #include "core/input/input_state.h"
+#include "core/hotkey/global_hotkey.h"
 #include "core/platform/platform.h"
 #include "core/platform/power_events.h"
 #include "core/platform/window_effect.h"
@@ -202,6 +203,8 @@ void hideWindowToTray(GLFWwindow* window, WindowState& windowState, core::render
     windowState.paintRequested = false;
     windowState.renderedFrames = 0;
     windowState.nextFrameTime = glfwGetTime();
+    // need556 F2 toggle 判向：应用级 hidden 状态同步（F2 回调查它决定显隐方向）
+    app::detail::setMainWindowHidden(true);
 }
 
 void restoreWindowFromTray(GLFWwindow* window, WindowState& windowState) {
@@ -220,6 +223,7 @@ void restoreWindowFromTray(GLFWwindow* window, WindowState& windowState) {
     windowState.paintRequested = true;
     app::detail::requestFullPaint();
     windowState.nextFrameTime = glfwGetTime();
+    app::detail::setMainWindowHidden(false);
 }
 
 // 主窗恢复共用路径（托盘 Show / macOS Dock reopen / app::requestShow）：
@@ -806,6 +810,7 @@ int eui_app_run() {
             app::dslAppConfig().mainWindowStartHiddenProvider()) {
             windowState.hiddenToTray = true;
             windowState.hideToTrayRequested = false;
+            app::detail::setMainWindowHidden(true);
             app::detail::requestFullPaint();
             core::platform::requestFrame();
             return;
@@ -891,6 +896,20 @@ int eui_app_run() {
         // 「打开文件」请求（macOS kAEOpenDocuments Apple Event）在事件泵里入队，
         // 这里在帧开始前派发，回调方可以安全地切换页面 / 加载数据。
         core::platform::pollOpenFiles();
+        // 全局热键（need556）：泵线程入队的事件帧开始前 drain，回调主线程执行。
+        // 占位注册（registerHotKey 空 cb）的组合在此集中交给 dslAppConfig 的
+        // onGlobalHotKey handler——与 tray Show 通道同循环（隐藏到托盘期间本
+        // 分支照常执行，R-1 核对：hiddenToTray 分支在下方 continue 前先走到这里）。
+        core::hotkey::drainPendingEvents();
+        if (const auto triggered = core::hotkey::takeTriggeredEvents();
+            !triggered.empty()) {
+            const auto& handler = app::dslAppConfig().globalHotKeyHandler;
+            if (handler) {
+                for (const auto& combo : triggered) {
+                    handler(combo);
+                }
+            }
+        }
         if (windowState.consumeTrayExitRequested()) {
             // 退出裁决 guard（need272）：false = 阻止本次退出——不 forceClose、
             // 不 destroyAll 子窗，主循环继续。请求标志已被取走，用户再次点
@@ -920,6 +939,12 @@ int eui_app_run() {
         // 同一恢复路径；主窗可见但最小化/失焦时也要还原 + 聚焦
         if (app::detail::consumeShowRequest()) {
             showMainWindow(window, windowState);
+        }
+        // app::requestHide（need556 全局热键 F2 显隐）：与 requestShow 对称的
+        // 隐藏请求——置 hideToTrayRequested 走下方 hideWindowToTray 同一路径
+        //（托盘不可用时 hideWindowToTray 内部早退，静默降级与 close 路径一致）
+        if (app::detail::consumeHideRequest()) {
+            windowState.hideToTrayRequested = true;
         }
         pruneClosedWindows(childWindows);
         windowState.modalChildWindow = findModalChildWindow(childWindows);

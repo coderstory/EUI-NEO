@@ -382,6 +382,7 @@ void hideToTray(SDL_Window* window, WindowState& state) {
     core::platform::setDockVisible(false);
     state.hiddenToTray = true;
     state.hideToTrayRequested = false;
+    app::detail::setMainWindowHidden(true);
     state.paintRequested = false;
     state.resetTiming(core::window::timeSeconds());
 }
@@ -396,6 +397,7 @@ void restoreFromTray(SDL_Window* window, WindowState& state) {
     SDL_RaiseWindow(window);
     state.hiddenToTray = false;
     state.hideToTrayRequested = false;
+    app::detail::setMainWindowHidden(false);
     state.paintRequested = true;
     app::detail::requestFullPaint();
     state.resetTiming(core::window::timeSeconds());
@@ -755,6 +757,7 @@ int eui_app_run() {
             app::dslAppConfig().mainWindowStartHiddenProvider()) {
             state.hiddenToTray = true;
             state.hideToTrayRequested = false;
+            app::detail::setMainWindowHidden(true);
             app::detail::requestFullPaint();
             core::platform::requestFrame();
             return;
@@ -794,6 +797,12 @@ int eui_app_run() {
         // 同一恢复路径（GLFW 后端同构）
         if (app::detail::consumeShowRequest()) {
             showMainWindow(window, state);
+        }
+        // app::requestHide（need556 全局热键 F2 显隐）：与 requestShow 对称的
+        // 隐藏请求——置 hideToTrayRequested 走 hideToTray 同一路径（托盘不可
+        // 用时 hideToTray 内部早退，静默降级与 close 路径一致）
+        if (app::detail::consumeHideRequest()) {
+            state.hideToTrayRequested = true;
         }
         if (state.hiddenToTray) {
             SDL_Event event{};

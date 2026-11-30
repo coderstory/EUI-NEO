@@ -4,6 +4,8 @@
 #include "eui/async.h"
 #include "eui/platform.h"
 
+#include "core/hotkey/global_hotkey.h"
+
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -56,6 +58,7 @@ struct DslAppConfig {
     bool trayKeepDefaultMenuValue = true;
     core::platform::TrayMenuRequestedHandler trayMenuRequestedHandlerValue;
     std::function<void(const eui::KeyEvent&)> keyEventHandler;
+    std::function<void(const core::hotkey::HotKey&)> globalHotKeyHandler;
     std::function<void()> startHandler;
     std::function<void()> shutdownHandler;
     std::function<void(const std::string&)> openFileHandler;
@@ -212,6 +215,18 @@ struct DslAppConfig {
     }
     DslAppConfig& onKeyEvent(std::function<void(const eui::KeyEvent&)> handler) {
         keyEventHandler = std::move(handler);
+        return *this;
+    }
+    /**
+     * @brief 全局热键回调（need556）：宿主经 core::hotkey::registerHotKey
+     * 注册的组合触发时，事件队列由主循环每帧 drain 后统一回调本 handler
+     *（占位注册形态：registerHotKey 传空 cb，触发走这里集中分发）。
+     *
+     * 回调在主线程（drain 点 = 帧开始、pollOpenFiles 旁），可以安全切换
+     * 页面/窗口显隐。未注册 = 行为与本参数不存在时一致。
+     */
+    DslAppConfig& onGlobalHotKey(std::function<void(const core::hotkey::HotKey&)> handler) {
+        globalHotKeyHandler = std::move(handler);
         return *this;
     }
     /**

@@ -154,6 +154,13 @@ void setQuitGuard(std::function<bool()> guard);
  * 用于自定义托盘菜单的「显示主窗口」项等没有主窗口句柄的场景。
  */
 void requestShow();
+
+/**
+ * @brief 请求隐藏主窗口到托盘（need556 全局热键 F2 显隐孪生）：主循环下一帧
+ * 消费后走 hideWindowToTray 同一路径（托盘不可用时静默忽略，与 close callback
+ * 的降级语义一致）。与 requestShow 对称：任意线程回调均可调用（主线程惯例）。
+ */
+void requestHide();
 /**
  * @brief Dock 可见性（macOS 菜单栏常驻 app 的「工具态 ↔ 普通态」切换）。
  *
@@ -262,6 +269,14 @@ void setActiveWindowEffect(core::platform::WindowEffect effect);
 bool consumeExitRequest();
 /** @brief 取走 requestShow 的显示请求（主循环每帧轮询，true 只返回一次）。 */
 bool consumeShowRequest();
+/** @brief 取走 requestHide 的隐藏请求（主循环每帧轮询，true 只返回一次）。 */
+bool consumeHideRequest();
+/** @brief 主循环回写隐藏态（hideWindowToTray / restore 路径调用，宿主勿调）。 */
+void setMainWindowHidden(bool hidden);
 }
+
+/** @brief 主窗当前是否隐藏到托盘（need556 全局热键 F2 显隐判向；主线程查询，
+ *  主循环 hide/restore 路径回写）。 */
+bool isMainWindowHidden();
 
 } // namespace app

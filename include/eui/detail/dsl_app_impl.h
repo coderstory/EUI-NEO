@@ -415,6 +415,41 @@ bool consumeShowRequest() {
 }
 }
 
+// requestHide 的隐藏请求（need556 全局热键 F2 孪生）：与 requestShow 对称的
+// 应用级 API——热键回调在泵线程/主循环帧内，无主窗口句柄也能请求隐藏
+//（主循环消费后走 hideWindowToTray 同一路径）。
+inline std::atomic<bool>& hideRequestedFlag() {
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
+// 主窗隐藏到托盘状态（need556 F2 toggle 判定）：主循环 hideWindowToTray /
+// restoreWindowFromTray / showMainWindow 更新；无主窗口句柄的宿主据此决定
+// 显隐切换方向。与 showRequestedFlag 同是应用级原子量。
+inline std::atomic<bool>& mainWindowHiddenFlag() {
+    static std::atomic<bool> flag{false};
+    return flag;
+}
+
+void requestHide() {
+    hideRequestedFlag().store(true, std::memory_order_relaxed);
+    core::platform::requestUiUpdate();
+}
+
+namespace detail {
+bool consumeHideRequest() {
+    return hideRequestedFlag().exchange(false, std::memory_order_relaxed);
+}
+/** @brief 主循环回写隐藏态（hideWindowToTray / restore 路径调用）。 */
+void setMainWindowHidden(bool hidden) {
+    mainWindowHiddenFlag().store(hidden, std::memory_order_relaxed);
+}
+}
+
+bool isMainWindowHidden() {
+    return mainWindowHiddenFlag().load(std::memory_order_relaxed);
+}
+
 void setDockVisible(bool visible) {
     core::platform::setDockVisible(visible);
 }
