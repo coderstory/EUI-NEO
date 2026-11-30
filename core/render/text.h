@@ -73,6 +73,8 @@ public:
     void setHorizontalAlign(HorizontalAlign align);
     void setVerticalAlign(VerticalAlign align);
     void setLineHeight(float lineHeight);
+    /// 字距（px，可负）：每个字形 advance 之后都加、含末字形。
+    void setLetterSpacing(float letterSpacing);
     void setStyle(const TextStyle& style);
     /// 颜色 runs：只重建顶点色，不动 layout（颜色不影响 shaping/advance）。
     /// 期望已归一化（normalizeTextRuns）；runtime 侧在内容变化时已归一化。
@@ -92,6 +94,17 @@ public:
                                           const std::string& fontFamily = {},
                                           float fontSize = 16.0f,
                                           int fontWeight = 400);
+    /// 带 letterSpacing 的重载（每字形 advance 后加、含末字形）：测宽 = 原宽 + 字形数×letterSpacing，与布局同口径。
+    static TextMetrics measureTextMetrics(const std::string& text,
+                                          const std::string& fontFamily,
+                                          float fontSize,
+                                          int fontWeight,
+                                          float letterSpacing);
+    static float measureTextWidth(const std::string& text,
+                                  const std::string& fontFamily,
+                                  float fontSize,
+                                  int fontWeight,
+                                  float letterSpacing);
     static Vec2 measureTextSize(const TextStyle& style);
     // 字体栈主 face 的像素档行度量（FreeType face metrics，按 fontSize 缩放）。
     // 字体缺失/加载失败返回全 0。DevDesk 终端 cell 行高来源（need241 度量改造）。

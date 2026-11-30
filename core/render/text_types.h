@@ -74,6 +74,8 @@ struct TextStyle {
     float lineHeight = 0.0f;
     /// 空向量 ⇒ 与旧单色路径完全一致；颜色不改 layout/测量，只影响顶点色。
     std::vector<TextRun> runs;
+    /// 字距（px）：每个字形 advance 之后都加、含末字形；默认 0 与引入前逐字节一致（终端网格对齐，bug516）。
+    float letterSpacing = 0.0f;
 };
 
 } // namespace core

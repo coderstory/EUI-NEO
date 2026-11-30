@@ -200,6 +200,7 @@ struct TextPrimitive::Impl {
     void setHorizontalAlign(HorizontalAlign align);
     void setVerticalAlign(VerticalAlign align);
     void setLineHeight(float lineHeight);
+    void setLetterSpacing(float letterSpacing);
     void setStyle(const TextStyle& style);
     void setRuns(const std::vector<TextRun>& runs);
     void setVisualScale(float originX, float originY, float scale);

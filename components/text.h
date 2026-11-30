@@ -57,7 +57,8 @@ inline core::dsl::TextBuilder text(core::dsl::Ui& ui, const std::string& id, con
         .wrap(style.wrap)
         .horizontalAlign(style.horizontalAlign)
         .verticalAlign(style.verticalAlign)
-        .lineHeight(style.lineHeight);
+        .lineHeight(style.lineHeight)
+        .letterSpacing(style.letterSpacing);
     return builder;
 }
 

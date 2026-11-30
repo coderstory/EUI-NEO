@@ -1257,7 +1257,15 @@ std::vector<TextPrimitive::ShapedGlyph> TextPrimitive::Impl::shapeText(const std
     if (!holder || holder->faces.empty()) {
         return {};
     }
-    return text_detail::shapeTextWithFontStack(*holder, text, std::max(1.0f, style_.fontSize));
+    std::vector<TextPrimitive::ShapedGlyph> shaped =
+        text_detail::shapeTextWithFontStack(*holder, text, std::max(1.0f, style_.fontSize));
+    // 字距并入 advance：布局/换行/省略号保留数全部自动同口径，无需逐处补加（bug516）。
+    if (style_.letterSpacing != 0.0f) {
+        for (TextPrimitive::ShapedGlyph& glyph : shaped) {
+            glyph.advance += style_.letterSpacing;
+        }
+    }
+    return shaped;
 }
 
 std::string TextPrimitive::Impl::resolveFontPath(const std::string& fontFamily, int fontWeight) {

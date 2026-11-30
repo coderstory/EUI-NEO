@@ -417,6 +417,14 @@ void TextPrimitive::Impl::setLineHeight(float lineHeight) {
     invalidateLayout();
 }
 
+void TextPrimitive::Impl::setLetterSpacing(float letterSpacing) {
+    if (style_.letterSpacing == letterSpacing) {
+        return;
+    }
+    style_.letterSpacing = letterSpacing;
+    invalidateLayout();
+}
+
 void TextPrimitive::Impl::setVisualScale(float originX, float originY, float scale) {
     const float nextScale = std::max(0.01f, scale);
     if (visualScaleOrigin_.x == originX && visualScaleOrigin_.y == originY && visualScale_ == nextScale) {
@@ -767,6 +775,7 @@ void TextPrimitive::setOverflow(TextOverflow overflow) { impl_->setOverflow(over
 void TextPrimitive::setHorizontalAlign(HorizontalAlign align) { impl_->setHorizontalAlign(align); }
 void TextPrimitive::setVerticalAlign(VerticalAlign align) { impl_->setVerticalAlign(align); }
 void TextPrimitive::setLineHeight(float lineHeight) { impl_->setLineHeight(lineHeight); }
+void TextPrimitive::setLetterSpacing(float letterSpacing) { impl_->setLetterSpacing(letterSpacing); }
 void TextPrimitive::setStyle(const TextStyle& style) { impl_->setStyle(style); }
 void TextPrimitive::setRuns(const std::vector<TextRun>& runs) { impl_->setRuns(runs); }
 void TextPrimitive::setVisualScale(float originX, float originY, float scale) { impl_->setVisualScale(originX, originY, scale); }

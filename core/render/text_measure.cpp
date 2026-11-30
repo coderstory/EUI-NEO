@@ -26,6 +26,8 @@ struct TextSizeCacheKey {
     /// overflow 必须进 key：Ellipsis 会改变测量宽度，漏了就命中旧条目拿到错尺寸。
     /// 与本字段的构造、operator==、hash 三处必须同步。
     TextOverflow overflow = TextOverflow::Clip;
+    /// letterSpacing 同理必须进 key：它改变测宽，漏了同样会命中旧条目拿到错尺寸。
+    float letterSpacing = 0.0f;
 
     bool operator==(const TextSizeCacheKey& other) const {
         return text == other.text &&
@@ -35,7 +37,8 @@ struct TextSizeCacheKey {
                lineHeight == other.lineHeight &&
                fontWeight == other.fontWeight &&
                wrap == other.wrap &&
-               overflow == other.overflow;
+               overflow == other.overflow &&
+               letterSpacing == other.letterSpacing;
     }
 };
 
@@ -52,6 +55,7 @@ struct TextSizeCacheKeyHash {
         combine(std::hash<int>{}(key.fontWeight));
         combine(std::hash<bool>{}(key.wrap));
         combine(std::hash<int>{}(static_cast<int>(key.overflow)));
+        combine(std::hash<float>{}(key.letterSpacing));
         return value;
     }
 };
@@ -165,6 +169,31 @@ TextPrimitive::TextMetrics TextPrimitive::Impl::measureTextMetrics(const std::st
     return makeTextMetrics(text, text_detail::shapeTextWithFontStack(*holder, text, size));
 }
 
+// 字距口径：每个字形 advance 之后都加、含末字形 ⇒ caretX 第 j 站 = 前 j 个字形累加，
+// 与 Impl::shapeText 把 spacing 并入 advance 后的布局逐字一致（终端网格对齐，bug516）。
+TextPrimitive::TextMetrics TextPrimitive::measureTextMetrics(const std::string& text,
+                                                             const std::string& fontFamily,
+                                                             float fontSize,
+                                                             int fontWeight,
+                                                             float letterSpacing) {
+    TextMetrics metrics = Impl::measureTextMetrics(text, fontFamily, fontSize, fontWeight);
+    for (std::size_t stop = 0; stop < metrics.caretX.size(); ++stop) {
+        metrics.caretX[stop] += static_cast<float>(stop) * letterSpacing;
+    }
+    if (!metrics.caretX.empty()) {
+        metrics.width += static_cast<float>(metrics.caretX.size() - 1) * letterSpacing;
+    }
+    return metrics;
+}
+
+float TextPrimitive::measureTextWidth(const std::string& text,
+                                      const std::string& fontFamily,
+                                      float fontSize,
+                                      int fontWeight,
+                                      float letterSpacing) {
+    return measureTextMetrics(text, fontFamily, fontSize, fontWeight, letterSpacing).width;
+}
+
 Vec2 TextPrimitive::Impl::measureTextSize(const TextStyle& style) {
     TextSizeCache& cache = sharedTextSizeCache();
     // Ellipsis 下即使 wrap == false，maxWidth 也参与测量（Clip 保持旧语义）。
@@ -177,7 +206,8 @@ Vec2 TextPrimitive::Impl::measureTextSize(const TextStyle& style) {
         style.lineHeight,
         style.fontWeight,
         style.wrap,
-        style.overflow
+        style.overflow,
+        style.letterSpacing
     };
     const auto cached = cache.entries.find(cacheKey);
     if (cached != cache.entries.end()) {
@@ -200,7 +230,8 @@ Vec2 TextPrimitive::Impl::measureTextSize(const TextStyle& style) {
             paragraph.pop_back();
         }
 
-        const TextMetrics metrics = measureTextMetrics(paragraph, style.fontFamily, style.fontSize, style.fontWeight);
+        const TextMetrics metrics = TextPrimitive::measureTextMetrics(
+            paragraph, style.fontFamily, style.fontSize, style.fontWeight, style.letterSpacing);
         float lineWidth = 0.0f;
         ++lineCount;
         const std::size_t glyphCount = metrics.caretX.empty() ? 0u : metrics.caretX.size() - 1u;
@@ -208,8 +239,8 @@ Vec2 TextPrimitive::Impl::measureTextSize(const TextStyle& style) {
         // 且 caretX 就是 shaped glyph 的逐字 advance 累加，因此测量宽度与渲染
         // 宽度逐位一致。
         if (ellipsisActive && !metrics.caretX.empty() && metrics.caretX.back() > maxWidth) {
-            const float ellipsisWidth =
-                measureTextWidth(text_detail::kEllipsisText, style.fontFamily, style.fontSize, style.fontWeight);
+            const float ellipsisWidth = TextPrimitive::measureTextWidth(
+                text_detail::kEllipsisText, style.fontFamily, style.fontSize, style.fontWeight, style.letterSpacing);
             const std::size_t keep = text_detail::ellipsisKeepCount(
                 glyphCount, maxWidth, ellipsisWidth,
                 [&](std::size_t index) { return metrics.caretX[index + 1] - metrics.caretX[index]; });

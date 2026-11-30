@@ -222,6 +222,10 @@ inline void queueScrollInput(window::Handle window, double x, double y) {
 inline void queueKeyInput(window::Handle window, const KeyEvent& event) {
     detail::InputQueue& queue = detail::inputQueue(window);
     queue.modifiers = event.modifiers;
+    // bug516：合成中的按键归 IME（回车=确认候选）；commit 会先清 composing，派发时已判不出，只能入队时拦。
+    if (detail::isComposing(window)) {
+        return;
+    }
     const std::size_t index = static_cast<std::size_t>(event.key);
     if (event.key != InputKey::Unknown && index < queue.keysDown.size()) {
         if (event.action == KeyAction::Press) {

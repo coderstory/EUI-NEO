@@ -163,6 +163,7 @@ struct Element {
     HorizontalAlign horizontalAlign = HorizontalAlign::Left;
     VerticalAlign verticalAlign = VerticalAlign::Top;
     float lineHeight = 0.0f;
+    float letterSpacing = 0.0f;  // px：每字形 advance 后加（含末字形），终端网格对齐（bug516）
     /// 行内颜色 runs（styled text）。空 = 旧单色路径。乱序/重叠/越界允许，
     /// runtime 消费前会 normalizeTextRuns 归一化；keyed（dirtyKey）调用方需
     /// 自行把 runs 变化编进 dirtyKey。
@@ -1248,6 +1249,12 @@ public:
 
     TextBuilder& lineHeight(float value) {
         element_->lineHeight = std::max(0.0f, value);
+        return *this;
+    }
+
+    /// 字距（px，可负）：每个字形 advance 之后都加、含末字形；终端网格对齐专用（bug516）。
+    TextBuilder& letterSpacing(float value) {
+        element_->letterSpacing = value;
         return *this;
     }
 

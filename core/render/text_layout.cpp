@@ -50,8 +50,9 @@ void TextPrimitive::Impl::rebuildLayout() {
             if (totalWidth > maxWidth) {
                 keepCount = text_detail::ellipsisKeepCount(shaped.size(),
                                                            maxWidth,
-                                                           measureTextWidth(text_detail::kEllipsisText, style_.fontFamily,
-                                                                            style_.fontSize, style_.fontWeight),
+                                                           TextPrimitive::measureTextWidth(
+                               text_detail::kEllipsisText, style_.fontFamily, style_.fontSize, style_.fontWeight,
+                               style_.letterSpacing),
                                                            [&](std::size_t index) { return shaped[index].advance; });
                 truncated = true;
             }

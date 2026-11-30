@@ -1,6 +1,8 @@
+#include "core/dsl.h"
 #include "core/input/input_state.h"
 
 #include <iostream>
+#include <string>
 #include <vector>
 
 namespace {
@@ -102,23 +104,60 @@ bool verifySideButtons() {
         events[3].buttons.empty();
 }
 
-bool verifyComposingKeyOrder() {
+bool verifyComposingKeyGate() {
     int windowTag = 0;
     const auto window = reinterpret_cast<core::window::Handle>(&windowTag);
-    core::queueTextEditing(window, "composition");
+    int keyCalls = 0;
+    std::string committed;
+    core::dsl::Ui ui;
+    ui.begin("terminal");
+    ui.end();
+    ui.layout(400.0f, 300.0f);
+    auto* element = ui.find("terminal");
+    if (element == nullptr) {
+        return false;
+    }
+    element->onKeyEvent = [&keyCalls](const core::KeyEvent&) {
+        ++keyCalls;
+        return true;
+    };
+    element->onTextInput = [&committed](const core::TextInputEvent& event) {
+        committed += event.text;
+    };
+    // 逐键交给元素，同 Runtime::updateKeyInput（派发不看合成态，门禁只在入队）。
+    const auto dispatchKeys = [&]() {
+        int dispatched = 0;
+        for (const core::KeyEvent& key : core::consumeKeyEvents(window)) {
+            element->onKeyEvent(key);
+            ++dispatched;
+        }
+        return dispatched;
+    };
+
+    // 合成中回车=确认候选：按键不入队，元素收不到。
+    core::queueTextEditing(window, "pl");
     core::queueKeyInput(window, {
-        core::InputKey::Backspace, core::KeyAction::Press, {}
+        core::InputKey::Enter, core::KeyAction::Press, {}
     });
     core::queueKeyInput(window, {
-        core::InputKey::Backspace, core::KeyAction::Release, {}
+        core::InputKey::Enter, core::KeyAction::Release, {}
     });
-    const std::vector<core::KeyEvent> events = core::consumeKeyEvents(window);
+    const int composingDispatched = dispatchKeys();
+    // commit 落 composing=false、文本进队，照常经 onTextInput 到达。
+    core::queueTextInput(window, "漂亮");
+    core::TextInputEvent commit;
+    commit.text = core::detail::inputQueue(window).text;
+    element->onTextInput(commit);
+    const bool composingAfterCommit = core::detail::isComposing(window);
+
+    // 非合成态回车照常派发。
+    core::queueKeyInput(window, {
+        core::InputKey::Enter, core::KeyAction::Press, {}
+    });
+    const int plainDispatched = dispatchKeys();
     core::releaseInputQueue(window);
-    return events.size() == 2 &&
-        events[0].key == core::InputKey::Backspace &&
-        events[0].action == core::KeyAction::Press &&
-        events[1].key == core::InputKey::Backspace &&
-        events[1].action == core::KeyAction::Release;
+    return composingDispatched == 0 && keyCalls == 1 && committed == "漂亮" &&
+           !composingAfterCommit && plainDispatched == 1;
 }
 
 bool verifyKeyboardCancel() {
@@ -291,8 +330,8 @@ int main() {
         std::cerr << "Unknown pointer position produced a false hover position\n";
         return 1;
     }
-    if (!verifyComposingKeyOrder()) {
-        std::cerr << "Composition filtering broke raw key event ordering\n";
+    if (!verifyComposingKeyGate()) {
+        std::cerr << "Composing Enter must not reach the element; Enter after commit must\n";
         return 1;
     }
     if (!verifyKeyboardCancel()) {
