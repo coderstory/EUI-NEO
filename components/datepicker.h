@@ -187,14 +187,31 @@ private:
         return std::string(buffer);
     }
 
-    // 中文月份（DevDesk UI 整改 14：原英文月份名硬编码；星期/今日在
-    // 滚轮式 datepicker 中不存在——本组件是 月/日/年 三列滚轮）
+    // 中文月份（DevDesk UI 整改 14：原英文月份名硬编码）
     static const char* monthName(int month) {
         static constexpr std::array<const char*, 12> names{{
             "一月", "二月", "三月", "四月", "五月", "六月",
             "七月", "八月", "九月", "十月", "十一月", "十二月"
         }};
         return names[static_cast<std::size_t>(std::clamp(month, 1, 12) - 1)];
+    }
+
+    // 选中日期的星期（纯算历，无时区依赖；0=周日..6=周六，与 tm_wday 同约定）
+    static int weekdayOf(int year, int month, int day) {
+        // Sakamoto 算法：对格里高利历公历日直接算周几
+        static constexpr int kT[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+        int y = year;
+        if (month < 3) {
+            --y;
+        }
+        return (y + y / 4 - y / 100 + y / 400 + kT[month - 1] + day) % 7;
+    }
+
+    static const char* weekdayName(int wday) {
+        static constexpr std::array<const char*, 7> names{{
+            "周日", "周一", "周二", "周三", "周四", "周五", "周六"
+        }};
+        return names[static_cast<std::size_t>(((wday % 7) + 7) % 7)];
     }
 
     static int columnValue(int column, int year, int month, int day) {
@@ -301,12 +318,15 @@ private:
             .onScroll([](const core::ScrollEvent&) {})
             .build();
 
+        // 标题带选中日期星期（滚轮式组件无日历网格，星期信息挂在标题随滚轮实时更新）
+        const std::string titleText = "选择日期 · " +
+            std::string(weekdayName(weekdayOf(draft->year, draft->month, draft->day)));
         ui_.text(id_ + ".title")
             .x(24.0f)
             .y(metrics_.typography.control)
             .size(std::max(0.0f, width - metrics_.spacing.overlay * 2.0f - metrics_.control.compact),
                   metrics_.spacing.header)
-            .text("选择日期")
+            .text(titleText)
             .fontSize(metrics_.typography.heading)
             .lineHeight(metrics_.typography.heading + metrics_.typography.lineGapRelaxed)
             .color(style_.text)
