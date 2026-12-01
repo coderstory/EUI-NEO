@@ -108,8 +108,9 @@ namespace core::platform {
 
 // bug468：磨砂档产品标「磨砂+半透明叠加，桌面透出 20%」。DWM 接管 SYSTEMBACKDROP
 // 后 GLFW 逐像素 α 失效（bug266），均匀层叠（WS_EX_LAYERED + LWA_ALPHA）是 24H2 上
-// 唯一实测可达的叠加：204/255 = 80% 不透明 = 桌面透出 20%（POC 像素采样，见池卡）。
-constexpr BYTE kMaterialWindowAlpha = 204;
+// 唯一实测可达的叠加：230/255 ≈ 90% 不透明 = 桌面透出 10%（2026-12-01 宿主老板令
+// 「透明度太高看不清」由 204 上调；POC 像素采样，见池卡）。
+constexpr BYTE kMaterialWindowAlpha = 230;
 
 void applyMaterialWindowOpacity(HWND hwnd, BYTE alpha) {
     LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -196,7 +197,7 @@ bool applyWindowEffect(void* nativeWindowHandle, WindowEffect effect) {
             return false;
         }
         setMaterialApplied(hwnd, materialAppliedAfter(transition));
-        // bug468：材质生效后补均匀 80% 叠加（磨砂+半透明，桌面透出 20%）
+        // bug468：材质生效后补均匀 90% 叠加（磨砂+半透明，桌面透出 10%）
         applyMaterialWindowOpacity(hwnd, kMaterialWindowAlpha);
         break;
     }
