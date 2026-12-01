@@ -4,6 +4,7 @@
 //（DevDesk 需要标题栏主题联动：深浅主题切换即时影响窗体顶部标题栏区域）。
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 namespace core::platform {
@@ -59,6 +60,43 @@ bool applyTitleBarAppearance(void* nativeWindowHandle, const TitleBarAppearance&
 // 幂等、可运行时反复调用；返回是否实际生效（系统 < Win11 22621、非 Windows
 // 平台或句柄无效 → false，静默降级不抛不刷日志；能力缓存避免逐帧重试）。
 bool applyWindowEffect(void* nativeWindowHandle, WindowEffect effect);
+
+// ---- 材质窗不透明度（运行时可设；宿主滑杆的取值源）----
+// 磨砂材质档（Acrylic/Mica 族）的整层不透明度：Windows = WS_EX_LAYERED +
+// LWA_ALPHA 均匀层叠（字节 = 值×255 四舍五入）；macOS = 内容区与标题栏条两处
+// NSVisualEffectView 的 alphaValue。None/Transparent 档材质不在合成链，值 inert。
+// 缺省 240/255（≈0.94 不透明，桌面透出 6%）。setMaterialWindowOpacity 钳 [0,1]
+// 存值并递增 revision，**不在此重挂**——重挂走 GLFW 主循环 revision 漏斗
+//（glfw_app_main.cpp：revision 变更即强制重应用 applyWindowEffect，幂等，与
+// setWindowEffect「下一帧应用」同语义）。SDL2 后端无该漏斗：切值后宿主须显式
+// 重调 setWindowEffect 才重挂。
+void setMaterialWindowOpacity(float opacity);
+float materialWindowOpacity();
+std::uint64_t materialWindowOpacityRevision();
+
+namespace detail {
+inline std::atomic<float>& materialOpacityValue() {
+    // inline 函数内 static 跨 TU 单实例（C++ 语义保证），win/mac/stub 三实现共享
+    static std::atomic<float> value{240.0f / 255.0f};
+    return value;
+}
+inline std::atomic<std::uint64_t>& materialOpacityRevisionCounter() {
+    static std::atomic<std::uint64_t> revision{0};
+    return revision;
+}
+}  // namespace detail
+
+inline void setMaterialWindowOpacity(float opacity) {
+    const float clamped = opacity < 0.0f ? 0.0f : (opacity > 1.0f ? 1.0f : opacity);
+    detail::materialOpacityValue().store(clamped, std::memory_order_relaxed);
+    detail::materialOpacityRevisionCounter().fetch_add(1, std::memory_order_relaxed);
+}
+inline float materialWindowOpacity() {
+    return detail::materialOpacityValue().load(std::memory_order_relaxed);
+}
+inline std::uint64_t materialWindowOpacityRevision() {
+    return detail::materialOpacityRevisionCounter().load(std::memory_order_relaxed);
+}
 
 // ---- macOS 自绘窗口壳（need:140 路线 B：隐藏红绿灯 + NSView 层叠自绘钮）----
 // 机制全在本平台层（window_effect_macos.mm）：三钮 setHidden:YES（禁 removeFromSuperview，

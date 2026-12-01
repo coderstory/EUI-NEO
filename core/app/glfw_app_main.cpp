@@ -774,6 +774,12 @@ int eui_app_run() {
     EUI_FX_DIAG("[fxdiag] startup: main window desired=%d active=%d\n",
                 static_cast<int>(appliedWindowEffectDesired),
                 static_cast<int>(appliedWindowEffectStartup));
+    // 材质窗不透明度 revision 基线：宿主滑杆 setMaterialWindowOpacity 只存值不重挂
+    //（半透与磨砂两档生效链统一由宿主 applyWindowVisuals 调 setter），revision 变更
+    // 在下方帧内联动强制重应用 applyWindowEffect——否则同档位重设 setWindowEffect
+    // 被去重、滑杆拖动改材质 alpha 哑火。
+    std::uint64_t appliedMaterialOpacityRevision =
+        core::platform::materialWindowOpacityRevision();
     // clearColor 联动基线（app::setClearColor 变更后广播到子窗口；主窗口在
     // app::render 里直接读覆盖值）。基线取当前生效值：未覆盖时不会误伤
     // 子窗口自己的 DslWindowConfig clearColor。
@@ -1055,8 +1061,15 @@ int eui_app_run() {
         // 主窗口 + 全部存活子窗口（新子窗口在创建时已应用当前值）；实际生效值
         //（降级后）回写 app::activeWindowEffect()，供设置页回查降级并提示。
         // 逐窗覆盖（桌宠 sprite 窗的 None）不跟随全局广播。
-        if (app::currentWindowEffect() != appliedWindowEffectDesired) {
+        // 材质窗不透明度 revision 变更同样走本漏斗重应用（applyWindowEffect 幂等：
+        // win 侧 SwitchMaterial 重打 LWA_ALPHA、mac 侧 attachMaterialView 幂等更新
+        // alphaValue；None 档两平台均为无操作，非材质窗不受扰）。
+        if (app::currentWindowEffect() != appliedWindowEffectDesired ||
+            core::platform::materialWindowOpacityRevision() !=
+                appliedMaterialOpacityRevision) {
             appliedWindowEffectDesired = app::currentWindowEffect();
+            appliedMaterialOpacityRevision =
+                core::platform::materialWindowOpacityRevision();
             const core::platform::WindowEffect effective =
                 applyWindowEffectToWindow(window, appliedWindowEffectDesired);
             childWindows.updateAll([](ManagedWindow& managed) {

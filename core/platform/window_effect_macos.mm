@@ -400,21 +400,17 @@ namespace core::platform {
 
 namespace {
 
-// —— 材质 alpha 取值（唯一改动点，便于实机再微调）——
+// —— 材质 alpha 取值 ——
 // ⚠️ 与宿主 clearColor alpha 是**两层叠加**，调观感时只能动一层：
 //   窗口最终不透明度 ≈ clearColorAlpha + (1 − clearColorAlpha) × materialAlphaValue
-// 宿主（DevDesk settings_config.cpp windowEffectAlpha）：off 1.0 / 半透 0.80 /
-// 磨砂 0.15。
+// 磨砂档取值改运行时可设：core::platform::materialWindowOpacity()（缺省 240/255，
+// 与 Win 侧 LWA 字节同取值源；宿主改值经 GLFW 主循环 revision 漏斗触发
+// attachMaterialView 幂等更新两处 alphaValue）。
 // 半透档：DevDesk 映射 WindowEffect::None（显式关 backdrop）→ 材质视图整条摘除
 // → kTranslucentMaterialAlpha 在 DevDesk 的半透档**不参与合成**，该档观感 100%
 // 由 clearColor alpha 决定（要更不透明只能改 DevDesk 侧那个数）。此值仅在宿主
 // 显式请求 WindowEffect::Transparent 档时生效。
 constexpr float kTranslucentMaterialAlpha = 0.4f;
-// bug468 产品标：磨砂=「磨砂+半透明叠加，桌面透出 20%」——材质视图 80% 不透明，
-// 叠加 DevDesk 磨砂 clearColor 0.15 后合计桌面透出 ≈17%（推算，Mac 未真机验）。
-// 2026-12-01 宿主老板令「透明度太高看不清」两轮：0.80→0.90→0.94（与 Win 侧
-// 240/255 对齐；Mac 未真机验，保持两平台同取值源；后续改宿主滑杆自调）。
-constexpr float kMaterialAlpha = 0.94f;
 
 // 关联对象键：状态按窗口各存一份（进程级单例会让多窗互抢同一视图——桌宠子窗
 // apply(None) 曾把主窗已挂的材质视图摘走，真机取证见提交说明）
@@ -821,7 +817,7 @@ bool applyWindowEffect(void* nativeHandle, WindowEffect effect) {
             switch (effect) {
             case WindowEffect::None:
                 // 实色/半透档共用 None（backdrop 关掉，透明/实色由 clearColor alpha 定）
-                return attachMaterialView(nsWindow, false, kMaterialAlpha);
+                return attachMaterialView(nsWindow, false, materialWindowOpacity());
             case WindowEffect::Transparent:
                 // 半透档材质视图整体半透明（kTranslucentMaterialAlpha；DevDesk 当前
                 // 不请求本档，见文件头 alpha 注释）
@@ -831,7 +827,7 @@ bool applyWindowEffect(void* nativeHandle, WindowEffect effect) {
             case WindowEffect::MicaAlt:
                 // Frosted 语义 = Acrylic 档（DevDesk settings_config 映射）；
                 // Mica 族同挂同一材质视图（观感差异并入实机复核项）
-                return attachMaterialView(nsWindow, true, kMaterialAlpha);
+                return attachMaterialView(nsWindow, true, materialWindowOpacity());
             }
         } @catch (NSException* exception) {
             // Tahoe 风险门：AppKit 异常（材质不受支持等）→ false → 既有降级链
