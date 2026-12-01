@@ -412,9 +412,9 @@ namespace {
 constexpr float kTranslucentMaterialAlpha = 0.4f;
 // bug468 产品标：磨砂=「磨砂+半透明叠加，桌面透出 20%」——材质视图 80% 不透明，
 // 叠加 DevDesk 磨砂 clearColor 0.15 后合计桌面透出 ≈17%（推算，Mac 未真机验）。
-// 2026-12-01 宿主老板令「透明度太高看不清」：0.80→0.90（合计透出 ≈8.5%，与 Win 侧
-// 230/255 对齐；Mac 未真机验，保持两平台同取值源）。
-constexpr float kMaterialAlpha = 0.90f;
+// 2026-12-01 宿主老板令「透明度太高看不清」两轮：0.80→0.90→0.94（与 Win 侧
+// 240/255 对齐；Mac 未真机验，保持两平台同取值源；后续改宿主滑杆自调）。
+constexpr float kMaterialAlpha = 0.94f;
 
 // 关联对象键：状态按窗口各存一份（进程级单例会让多窗互抢同一视图——桌宠子窗
 // apply(None) 曾把主窗已挂的材质视图摘走，真机取证见提交说明）
