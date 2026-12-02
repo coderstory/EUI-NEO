@@ -167,7 +167,7 @@ inline void applyWindowIcon(core::window::Handle window) {
 
 } // namespace detail
 
-void openWindow(const DslWindowConfig& config, DslWindowCompose composeFn) {
+inline void openWindow(const DslWindowConfig& config, DslWindowCompose composeFn) {
     if (!composeFn) {
         return;
     }
@@ -209,7 +209,7 @@ void openWindow(const DslWindowConfig& config, DslWindowCompose composeFn) {
     requestUpdate();
 }
 
-void openWindow(const char* title, int width, int height, DslWindowCompose composeFn) {
+inline void openWindow(const char* title, int width, int height, DslWindowCompose composeFn) {
     openWindow(DslWindowConfig{}
                    .title(title != nullptr ? title : "Window")
                    .pageId(title != nullptr ? title : "window")
@@ -217,141 +217,141 @@ void openWindow(const char* title, int width, int height, DslWindowCompose compo
                std::move(composeFn));
 }
 
-std::vector<DslWindowRequest> consumeWindowRequests() {
+inline std::vector<DslWindowRequest> consumeWindowRequests() {
     std::vector<DslWindowRequest> requests = std::move(detail::dslWindowRequests());
     detail::dslWindowRequests().clear();
     return requests;
 }
 
-const char* windowTitle() {
+inline const char* windowTitle() {
     return dslAppConfig().titleValue.c_str();
 }
 
-bool showDebugStatsInTitle() {
+inline bool showDebugStatsInTitle() {
     return dslAppConfig().showDebugStatsInTitleValue;
 }
 
-double debugTitleUpdateInterval() {
+inline double debugTitleUpdateInterval() {
     const double interval = dslAppConfig().debugTitleIntervalValue;
     return std::isfinite(interval) && interval > 0.0 ? interval : 1.0;
 }
 
-bool showDebugOverlay() {
+inline bool showDebugOverlay() {
     return dslAppConfig().showDebugOverlayValue &&
            static_cast<bool>(dslAppConfig().debugOverlayCompose);
 }
 
-double frameRateLimit() {
+inline double frameRateLimit() {
     return dslAppConfig().fpsValue;
 }
 
-int initialWindowWidth() {
+inline int initialWindowWidth() {
     return dslAppConfig().windowWidthValue;
 }
 
-int initialWindowHeight() {
+inline int initialWindowHeight() {
     return dslAppConfig().windowHeightValue;
 }
 
-int initialWindowX() {
+inline int initialWindowX() {
     return dslAppConfig().windowXValue;
 }
 
-int initialWindowY() {
+inline int initialWindowY() {
     return dslAppConfig().windowYValue;
 }
 
-bool initialWindowPositionSet() {
+inline bool initialWindowPositionSet() {
     return dslAppConfig().windowPositionSetValue;
 }
 
-core::platform::WindowEffect windowEffect() {
+inline core::platform::WindowEffect windowEffect() {
     return dslAppConfig().windowEffectValue;
 }
 
-int minimumWindowWidth() {
+inline int minimumWindowWidth() {
     return dslAppConfig().minWindowWidthValue;
 }
 
-int minimumWindowHeight() {
+inline int minimumWindowHeight() {
     return dslAppConfig().minWindowHeightValue;
 }
 
-int maximumWindowWidth() {
+inline int maximumWindowWidth() {
     return dslAppConfig().maxWindowWidthValue;
 }
 
-int maximumWindowHeight() {
+inline int maximumWindowHeight() {
     return dslAppConfig().maxWindowHeightValue;
 }
 
-bool windowResizable() {
+inline bool windowResizable() {
     return dslAppConfig().resizableValue;
 }
 
 // need376：主窗 show 时是否夺取前台焦点（测试驱动宿主设 false，不打断用户打字）。
-bool windowFocusOnShow() {
+inline bool windowFocusOnShow() {
     return dslAppConfig().focusOnShowValue;
 }
 
-bool windowHighDpi() {
+inline bool windowHighDpi() {
     return dslAppConfig().highDpiValue;
 }
 
-bool windowDecorated() {
+inline bool windowDecorated() {
     return dslAppConfig().decoratedValue;
 }
 
-bool windowTransparent() {
+inline bool windowTransparent() {
     return dslAppConfig().transparentValue;
 }
 
-bool windowAlwaysOnTop() {
+inline bool windowAlwaysOnTop() {
     return dslAppConfig().alwaysOnTopValue;
 }
 
-bool windowMaximized() {
+inline bool windowMaximized() {
     return dslAppConfig().maximizedValue;
 }
 
-float uiScale() {
+inline float uiScale() {
     const float configuredScale = dslAppConfig().uiScaleValue;
     return configuredScale > 0.0f ? configuredScale : 1.0f;
 }
 
-float contentScale() {
+inline float contentScale() {
     // U1 尺度契约第一版：由主窗口 app::update 每帧回写（见下方 update 实现），
     // 首次 update 之前恒为 1.0f。语义见声明处注释（include/eui/app.h）。
     return detail::dslAppState().contentScale;
 }
 
-bool trayEnabled() {
+inline bool trayEnabled() {
     return dslAppConfig().trayEnabledValue;
 }
 
-const char* trayTitle() {
+inline const char* trayTitle() {
     const DslAppConfig& config = dslAppConfig();
     return (config.trayTitleValue.empty() ? config.titleValue : config.trayTitleValue).c_str();
 }
 
-const char* trayIconPath() {
+inline const char* trayIconPath() {
     const DslAppConfig& config = dslAppConfig();
     return (config.trayIconPathValue.empty() ? config.iconPathValue : config.trayIconPathValue).c_str();
 }
 
-const std::vector<core::platform::TrayMenuItem>& trayMenuItems() {
+inline const std::vector<core::platform::TrayMenuItem>& trayMenuItems() {
     return dslAppConfig().trayMenuValue;
 }
 
-bool trayKeepDefaultMenuItems() {
+inline bool trayKeepDefaultMenuItems() {
     return dslAppConfig().trayKeepDefaultMenuValue;
 }
 
-const core::platform::TrayMenuRequestedHandler& trayMenuRequestedHandler() {
+inline const core::platform::TrayMenuRequestedHandler& trayMenuRequestedHandler() {
     return dslAppConfig().trayMenuRequestedHandlerValue;
 }
 
-void requestUpdate() {
+inline void requestUpdate() {
     core::platform::requestUiUpdate();
 }
 
@@ -361,14 +361,14 @@ inline std::atomic<bool>& exitRequestedFlag() {
     return flag;
 }
 
-void requestExit() {
+inline void requestExit() {
     exitRequestedFlag().store(true, std::memory_order_relaxed);
     // 唤醒可能 glfwWaitEvents / SDL_WaitEvent 中的主循环
     core::platform::requestUiUpdate();
 }
 
 namespace detail {
-bool consumeExitRequest() {
+inline bool consumeExitRequest() {
     return exitRequestedFlag().exchange(false, std::memory_order_relaxed);
 }
 }
@@ -382,14 +382,14 @@ inline std::function<bool()>& quitGuardSlot() {
     return guard;
 }
 
-void setQuitGuard(std::function<bool()> guard) {
+inline void setQuitGuard(std::function<bool()> guard) {
     quitGuardSlot() = std::move(guard);
 }
 
 namespace detail {
 // 主循环消费退出请求时的裁决：未设 guard = 放行；guard 返回 true = 放行，
 // false = 阻止。独立函数便于无头单测（不依赖主循环）。
-bool shouldProceedExit() {
+inline bool shouldProceedExit() {
     const std::function<bool()>& guard = quitGuardSlot();
     return !guard || guard();
 }
@@ -403,14 +403,14 @@ inline std::atomic<bool>& showRequestedFlag() {
     return flag;
 }
 
-void requestShow() {
+inline void requestShow() {
     showRequestedFlag().store(true, std::memory_order_relaxed);
     // 唤醒可能 glfwWaitEvents / SDL_WaitEvent 中的主循环
     core::platform::requestUiUpdate();
 }
 
 namespace detail {
-bool consumeShowRequest() {
+inline bool consumeShowRequest() {
     return showRequestedFlag().exchange(false, std::memory_order_relaxed);
 }
 }
@@ -431,26 +431,26 @@ inline std::atomic<bool>& mainWindowHiddenFlag() {
     return flag;
 }
 
-void requestHide() {
+inline void requestHide() {
     hideRequestedFlag().store(true, std::memory_order_relaxed);
     core::platform::requestUiUpdate();
 }
 
 namespace detail {
-bool consumeHideRequest() {
+inline bool consumeHideRequest() {
     return hideRequestedFlag().exchange(false, std::memory_order_relaxed);
 }
 /** @brief 主循环回写隐藏态（hideWindowToTray / restore 路径调用）。 */
-void setMainWindowHidden(bool hidden) {
+inline void setMainWindowHidden(bool hidden) {
     mainWindowHiddenFlag().store(hidden, std::memory_order_relaxed);
 }
 }
 
-bool isMainWindowHidden() {
+inline bool isMainWindowHidden() {
     return mainWindowHiddenFlag().load(std::memory_order_relaxed);
 }
 
-void setDockVisible(bool visible) {
+inline void setDockVisible(bool visible) {
     core::platform::setDockVisible(visible);
 }
 
@@ -468,43 +468,43 @@ inline void setMainWindowHandle(core::window::Handle window) {
 }
 } // namespace detail
 
-bool customWindowChromeSupported() {
+inline bool customWindowChromeSupported() {
     return core::window::customWindowChromeSupported();
 }
 
-bool customWindowChromeButtonsNative() {
+inline bool customWindowChromeButtonsNative() {
     return core::window::customWindowChromeButtonsNative();
 }
 
-void setCustomTitlebarSkin(core::platform::CustomTitlebarSkin skin) {
+inline void setCustomTitlebarSkin(core::platform::CustomTitlebarSkin skin) {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle != nullptr) {
         core::window::setCustomTitlebarSkin(handle, skin);
     }
 }
 
-void maximizeMainWindow() {
+inline void maximizeMainWindow() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle != nullptr) {
         core::window::maximizeWindow(handle);
     }
 }
 
-void restoreMainWindow() {
+inline void restoreMainWindow() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle != nullptr) {
         core::window::restoreWindow(handle);
     }
 }
 
-void iconifyMainWindow() {
+inline void iconifyMainWindow() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle != nullptr) {
         core::window::iconifyWindow(handle);
     }
 }
 
-void closeMainWindow() {
+inline void closeMainWindow() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle != nullptr) {
         // 与用户点系统 X 同一语义（托盘模式 = 隐藏到托盘，主循环 close
@@ -513,7 +513,7 @@ void closeMainWindow() {
     }
 }
 
-bool mainWindowMaximized() {
+inline bool mainWindowMaximized() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle == nullptr) {
         return false;
@@ -521,7 +521,7 @@ bool mainWindowMaximized() {
     return core::window::windowIsMaximized(detail::mainWindowHandleSlot());
 }
 
-bool mainWindowFullscreen() {
+inline bool mainWindowFullscreen() {
     if (core::window::Handle handle = detail::mainWindowHandleSlot();
         handle == nullptr) {
         return false;
@@ -529,13 +529,13 @@ bool mainWindowFullscreen() {
     return core::window::windowIsFullscreen(detail::mainWindowHandleSlot());
 }
 
-void setTitleBarAppearance(const core::platform::TitleBarAppearance& appearance) {
+inline void setTitleBarAppearance(const core::platform::TitleBarAppearance& appearance) {
     detail::titleBarAppearanceOverride() = appearance;
     // 唤醒可能 glfwWaitEvents 中的主循环，让外观在下一帧生效
     core::platform::requestUiUpdate();
 }
 
-core::platform::TitleBarAppearance currentTitleBarAppearance() {
+inline core::platform::TitleBarAppearance currentTitleBarAppearance() {
     if (const std::optional<core::platform::TitleBarAppearance>& override_ = detail::titleBarAppearanceOverride()) {
         return *override_;
     }
@@ -544,34 +544,34 @@ core::platform::TitleBarAppearance currentTitleBarAppearance() {
     return appearance;
 }
 
-void setClearColor(const eui::Color& color) {
+inline void setClearColor(const eui::Color& color) {
     detail::clearColorOverride() = color;
     // 主窗口底色全量重绘（clearColor 参与 clear，脏区推导覆盖不到），
     // 并唤醒可能 glfwWaitEvents 中的主循环；子窗口由主循环广播。
     detail::requestFullPaint();
 }
 
-eui::Color currentClearColor() {
+inline eui::Color currentClearColor() {
     if (const std::optional<eui::Color>& override_ = detail::clearColorOverride()) {
         return *override_;
     }
     return dslAppConfig().clearColorValue;
 }
 
-void setWindowEffect(core::platform::WindowEffect effect) {
+inline void setWindowEffect(core::platform::WindowEffect effect) {
     detail::windowEffectOverride() = effect;
     // 唤醒可能 glfwWaitEvents 中的主循环，让 backdrop 档位在下一帧应用
     core::platform::requestUiUpdate();
 }
 
-core::platform::WindowEffect currentWindowEffect() {
+inline core::platform::WindowEffect currentWindowEffect() {
     if (const std::optional<core::platform::WindowEffect>& override_ = detail::windowEffectOverride()) {
         return *override_;
     }
     return dslAppConfig().windowEffectValue;
 }
 
-core::platform::WindowEffect activeWindowEffect() {
+inline core::platform::WindowEffect activeWindowEffect() {
     if (const std::optional<core::platform::WindowEffect>& applied = detail::activeWindowEffectValue()) {
         return *applied;
     }
@@ -581,18 +581,18 @@ core::platform::WindowEffect activeWindowEffect() {
 
 namespace detail {
 
-void requestFullPaint() {
+inline void requestFullPaint() {
     dslRuntime().requestFullPaint();
     core::platform::requestUiUpdate();
 }
 
-void setActiveWindowEffect(core::platform::WindowEffect effect) {
+inline void setActiveWindowEffect(core::platform::WindowEffect effect) {
     activeWindowEffectValue() = effect;
 }
 
 } // namespace detail
 
-bool initialize(core::window::Handle window) {
+inline bool initialize(core::window::Handle window) {
     const DslAppConfig& config = dslAppConfig();
     core::TextPrimitive::setDefaultFontFiles(config.textFontFileValue, config.iconFontFileValue);
     detail::dslRuntime().setKeyEventHandler(config.keyEventHandler);
@@ -618,17 +618,17 @@ bool initialize(core::window::Handle window) {
     return true;
 }
 
-bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale) {
+inline bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale) {
     const bool asyncReady = core::async::dispatchReady();
     const bool updateRequested = core::platform::consumeUiUpdate();
     return update(window, deltaSeconds, windowWidth, windowHeight, dpiScale, pointerScale, updateRequested || asyncReady);
 }
 
-bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested) {
+inline bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested) {
     return update(window, deltaSeconds, windowWidth, windowHeight, dpiScale, pointerScale, updateRequested, true);
 }
 
-bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested, bool inputEnabled) {
+inline bool update(core::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested, bool inputEnabled) {
     if (windowWidth <= 0 || windowHeight <= 0 || dpiScale <= 0.0f) {
         return false;
     }
@@ -677,11 +677,11 @@ bool update(core::window::Handle window, float deltaSeconds, int windowWidth, in
     return changed;
 }
 
-bool isAnimating() {
+inline bool isAnimating() {
     return detail::dslRuntime().isAnimating();
 }
 
-void render(int windowWidth, int windowHeight, float dpiScale) {
+inline void render(int windowWidth, int windowHeight, float dpiScale) {
     if (windowWidth <= 0 || windowHeight <= 0 || dpiScale <= 0.0f) {
         return;
     }
@@ -691,11 +691,11 @@ void render(int windowWidth, int windowHeight, float dpiScale) {
     detail::dslRuntime().render(windowWidth, windowHeight, effectiveScale, currentClearColor());
 }
 
-void releaseGraphicsResources() {
+inline void releaseGraphicsResources() {
     detail::dslRuntime().releaseGraphicsResources();
 }
 
-void shutdown() {
+inline void shutdown() {
     core::async::shutdown();
     if (dslAppConfig().shutdownHandler) dslAppConfig().shutdownHandler();
     detail::dslRuntime().shutdown();

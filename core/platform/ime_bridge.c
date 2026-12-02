@@ -129,6 +129,19 @@ static void eui_ime_apply_cursor_rect(HWND hwnd,
         return;
     }
 
+    // bug577（DevDesk）：默认 HIMC 线程级共享——同线程多个顶层窗（主窗+记事本窗
+    // 等）的锚点写入互相覆盖（实测：A 窗 ImmSetCompositionWindow 后，经 B 窗
+    // ImmGetCompositionWindow 读回 A 的锚点；候选窗锚=HIMC 的 COMPOSITIONFORM，
+    // 不是 per-window 状态）。多窗并开时（need263 记事本独立窗起），后台窗每帧
+    // 的锚点更新会把共享 FORM 覆写成自己的客户区坐标，IME 为聚焦窗定位候选窗
+    // 就读到别的窗的坐标 → 候选窗画到窗外/不跟光标。修复：非聚焦窗一律不写共享
+    // HIMC（含 composition/candidate/font/caret 全部走 apply 的写入）；聚焦切换
+    // 由 WM_IME_SETCONTEXT 激活时的 reapply 把本窗 state 推上去。与下方 fallback
+    // caret 的 GetFocus 门同一不变量：线程共享的 IME 资源只允许聚焦窗写。
+    if (GetFocus() != hwnd) {
+        return;
+    }
+
     {
         /* ImeTrace 段3（bug245 临时诊断，≤30 条；Windows 平台入参） */
         static int ime_trace_n = 0;
@@ -206,6 +219,13 @@ static void eui_ime_reapply_cursor_rect(HWND hwnd, EuiImeFilterState* state) {
 
 static LRESULT CALLBACK eui_ime_window_proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     EuiImeFilterState* state = (EuiImeFilterState*)GetPropW(hwnd, EUI_IME_FILTER_PROP);
+    // bug577：窗口激活（IME 上下文接入）即把本窗缓存锚点推上共享 HIMC。聚焦后
+    // 运行时的 closeEnough 去重可能因「同值 rect 已发过」不再重发——但该次发送
+    // 若发生在本窗非聚焦期，apply 被 GetFocus 门拦下、HIMC 里还是上一个聚焦窗
+    // 的锚。不在此补推，共享锚会带着旧窗坐标进入新窗的首个组合。
+    if (message == WM_IME_SETCONTEXT && wParam != 0) {
+        eui_ime_reapply_cursor_rect(hwnd, state);
+    }
     const BOOL placementChanged = message == WM_IME_COMPOSITION ||
                                   (message == WM_IME_NOTIFY &&
                                    (wParam == IMN_OPENCANDIDATE || wParam == IMN_CHANGECANDIDATE));
