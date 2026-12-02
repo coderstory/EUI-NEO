@@ -87,7 +87,6 @@ struct TextInstance {
     int fontWeight = 400;
     float maxWidth = 0.0f;
     bool wrap = false;
-    core::overflow overflow = core::overflow::Visible;
     int maxLines = 0;
     TextOverflow overflow = TextOverflow::Clip;
     HorizontalAlign horizontalAlign = HorizontalAlign::Left;

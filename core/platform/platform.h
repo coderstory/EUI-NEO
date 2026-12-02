@@ -30,12 +30,18 @@ struct TrayOptions {
     bool keepDefaultMenuItems = true;
 };
 
+// 保存/目录模式只选路径，不执行写入。
+enum class FileDialogMode { OpenFile, SaveFile, Directory };
+
 struct FileDialogOptions {
     std::string prompt;
     std::vector<std::string> allowedExtensions;
     std::string initialDirectory;
     std::string filterName;
     bool allowMultiple = false;
+    FileDialogMode mode = FileDialogMode::OpenFile;
+    std::string defaultFileName;
+    window::Handle parent = nullptr;
 };
 
 /** @brief 系统对话框的选中、取消或失败状态。 */

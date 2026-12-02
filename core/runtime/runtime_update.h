@@ -739,7 +739,7 @@ inline runtime::PaintBoundsInstance Runtime::updateElementTree(
     }
 
     if (bounds.hasSubtree && (element.clip ||
-        (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible))) {
+        (element.kind == ElementKind::Text && element.overflow == TextOverflow::Ellipsis))) {
         Rect clipped{};
         const Rect clipFrame = applyRenderTransformToLogicalRect(
             {element.frame.x, element.frame.y, element.frame.width, element.frame.height},

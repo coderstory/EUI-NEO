@@ -557,7 +557,7 @@ target_link_libraries(eui_neo PUBLIC Freetype::Freetype)
 
 if(WIN32)
     target_compile_definitions(eui_neo PUBLIC EUI_TRAY_WINAPI=1 NOMINMAX)
-    target_link_libraries(eui_neo PUBLIC winmm urlmon shell32 user32 imm32 pdh dwmapi)
+    target_link_libraries(eui_neo PUBLIC winmm urlmon shell32 user32 imm32 pdh dwmapi ole32 comdlg32 uuid)
     # need:266：字体族按名解析查 HKLM Fonts 注册表（RegOpenKeyExW/RegEnumValueW）。
     target_link_libraries(eui_neo PUBLIC advapi32)
 elseif(APPLE)

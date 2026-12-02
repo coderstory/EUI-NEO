@@ -195,6 +195,8 @@ struct PointerEvent {
     PointerButton button = PointerButton::None;
     PointerButtons buttons;
     KeyModifiers modifiers;
+    /// 是否来自触摸指针。
+    bool touch = false;
 
     // ---- U1 尺度契约第一版（纯增量；上面既有字段语义一律不变）----
     // scale：本事件所属窗口的当前内容缩放系数（physical = logical * scale），
@@ -222,6 +224,8 @@ struct PointerEvent {
 struct ScrollEvent {
     double x = 0.0;
     double y = 0.0;
+    double pixelX = 0.0;
+    double pixelY = 0.0;
 
     /** @brief 查询当前滚动事件是否包含非零增量。 */
     bool active() const { return x != 0.0 || y != 0.0 || pixelX != 0.0 || pixelY != 0.0; }

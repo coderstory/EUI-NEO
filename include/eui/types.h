@@ -44,8 +44,6 @@ using TransformMatrix = core::TransformMatrix;
 using HorizontalAlign = core::HorizontalAlign;
 /** @copydoc core::VerticalAlign */
 using VerticalAlign = core::VerticalAlign;
-/** @copydoc core::overflow */
-using overflow = core::overflow;
 /** @copydoc core::TextStyle */
 using TextStyle = core::TextStyle;
 using TextRun = core::TextRun;

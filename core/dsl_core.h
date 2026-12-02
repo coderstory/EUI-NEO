@@ -157,6 +157,7 @@ struct Element {
     /// 稳定等待——连续漂移内容无稳态可等，只适合容忍陈旧帧的装饰性背景。
     int retainedLayerReuseFrames = 0;
     std::vector<Vec2> polygonPoints;
+    float strokeWidth = 0.0f;
 
     std::string text;
     std::string fontFamily;
@@ -172,82 +173,184 @@ struct Element {
     VerticalAlign verticalAlign = VerticalAlign::Top;
     float lineHeight = 0.0f;
     float letterSpacing = 0.0f;  // px：每字形 advance 后加（含末字形），终端网格对齐（bug516）
+    // maxLines 0=不限行；overflow 用上方 TextOverflow（默认 Clip）。
+    int maxLines = 0;
     /// 行内颜色 runs（styled text）。空 = 旧单色路径。乱序/重叠/越界允许，
     /// runtime 消费前会 normalizeTextRuns 归一化；keyed（dirtyKey）调用方需
     /// 自行把 runs 变化编进 dirtyKey。
     std::vector<core::TextRun> textRuns;
 
+    /** @brief 图片文件或 URL 来源。 */
     std::string imageSource;
+    /** @brief 共享拥有的动态帧通道。 */
     std::shared_ptr<core::render::ImageStream> imageStream;
+    /** @brief 保持外部 GPU 图像有效的共享引用。 */
     std::shared_ptr<const core::render::GpuImage> gpuImage;
+    /** @brief 同一 GPU 图像内容变化版本。 */
     std::uint64_t gpuImageRevision = 0;
+    /** @brief SVG 源文档。 */
     std::string svgSource;
+    /** @brief 是否纵向翻转图像。 */
     bool imageFlipVertically = false;
+    /** @brief 图像铺放与纵横比策略。 */
     ImageFit imageFit = ImageFit::Cover;
+    /** @brief 是否指定了独立 cover 裁剪窗口。 */
     bool imageHasCoverViewport = false;
+    /** @brief cover 裁剪窗口逻辑尺寸。 */
     Vec2 imageCoverViewportSize;
+    /** @brief cover 裁剪窗口相对图像区域的逻辑偏移。 */
     Vec2 imageCoverViewportOffset;
 
+    /** @brief Shadertoy pass graph 配置。 */
     core::render::ShaderToyGraph shaderToyGraph;
+    /** @brief Shadertoy 离屏分辨率倍率。 */
     float shaderToyResolutionScale = 1.0f;
+    /** @brief Shadertoy 时间倍率。 */
     float shaderToyTimeScale = 1.0f;
+    /** @brief 是否暂停 Shadertoy 时间推进。 */
     bool shaderToyPaused = false;
+    /** @brief 变化时重置反馈状态的键。 */
     std::uint64_t shaderToyResetKey = 0;
+    /** @brief Shadertoy 校验和编译错误回调。 */
     std::function<void(const core::render::ShaderToyError&)> onShaderToyError;
 
+    /** @brief 是否参与指针交互命中。 */
     bool interactive = false;
+    /** @brief 是否可接受键盘焦点。 */
     bool focusable = false;
+    /** @brief 是否参与 Tab 焦点顺序。 */
+    bool tabStop = true;
+    /** @brief 是否形成子树焦点作用域。 */
+    bool focusScope = false;
+    /** @brief 是否从语义快照隐藏。 */
+    bool accessibleHidden = false;
+    /** @brief 语义角色配置。 */
+    AccessibleRole accessibleRole = AccessibleRole::None;
+    /** @brief 语义名称，不应依赖视觉装饰理解。 */
+    std::string accessibleName;
+    /** @brief 语义值；密码输入不暴露原文。 */
+    std::string accessibleValue;
+    /** @brief 语义勾选状态。 */
+    bool accessibleChecked = false;
+    /** @brief 语义选择状态。 */
+    bool accessibleSelected = false;
+    /** @brief 语义展开状态。 */
+    bool accessibleExpanded = false;
+    /** @brief 同组焦点导航标记。 */
+    std::string focusGroup;
+    /** @brief 聚焦后是否接受默认激活动作。 */
+    bool activateOnFocus = true;
+    /** @brief 绑定作用域的关闭请求回调。 */
+    std::function<void()> onDismiss;
+    /** @brief 按下时是否保留已有键盘焦点。 */
     bool preserveFocusOnPress = false;
+    /** @brief 禁用状态标记。 */
     bool disabled = false;
+    /** @brief 可触发本节点交互的按钮集合。 */
     PointerButtons acceptedButtons = PointerButton::Left;
+    /** @brief 开始拖动前的最小逻辑距离。 */
     float dragThreshold = 2.0f;
+    /** @brief 布局或视觉变换命中策略。 */
     HitTestMode hitTestMode = HitTestMode::Layout;
+    /** @brief 是否显式提供了 IME 定位区域。 */
     bool hasImeRect = false;
+    /** @brief 相对节点的 IME 逻辑定位矩形。 */
     Rect imeRect;
+    /** @brief 指针命中该交互节点时请求的光标形状。 */
     CursorShape cursor = CursorShape::Arrow;
+    /** @brief 悬停状态填充颜色。 */
     Color hoverColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    /** @brief 按下状态填充颜色。 */
     Color pressedColor = {1.0f, 1.0f, 1.0f, 1.0f};
+    /** @brief 是否提供正常、悬停和按下颜色。 */
     bool hasStateColors = false;
+    /** @brief 未显式提供悬停色时，随普通填充色更新。 */
+    bool inheritHoverColor = false;
+    /** @brief 未显式提供按下色时，沿用悬停色或普通填充色。 */
+    bool inheritPressedColor = false;
+    /** @brief 是否对状态颜色进行平滑过渡。 */
     bool smoothStateColors = true;
+    /** @brief 绑定点击回调；回调被保存，在 Runtime 派发时调用。 */
     std::function<void()> onClick;
+    /** @brief 绑定被接受的指针按下回调。 */
     std::function<void(const PointerEvent&, const Rect&)> onPress;
+    /** @brief 绑定捕获指针释放回调。 */
     std::function<void(const PointerEvent&, const Rect&)> onRelease;
+    /** @brief 绑定指针移动回调；bool 返回值用于报告是否处理。 */
     std::function<bool(const PointerEvent&, const Rect&)> onMove;
+    /** @brief 绑定上下文菜单请求；事件中包含指针位置与按钮。 */
     std::function<void(const PointerEvent&, const Rect&)> onContextMenu;
+    /** @brief 指针悬停状态改变通知。 */
     std::function<void(bool)> onHoverChanged;
+    /** @brief 绑定键盘焦点获得或失去的通知。 */
     std::function<void(bool)> onFocusChanged;
+    /** @brief 绑定键盘逻辑键回调；文字与 IME 输入走独立接口。 */
     std::function<bool(const KeyEvent&)> onKeyEvent;
+    /** @brief 绑定文字、粘贴与 IME 输入回调，不用于处理逻辑键。 */
     std::function<void(const TextInputEvent&)> onTextInput;
+    /** @brief 绑定滚轮或触摸滚动回调。 */
     std::function<void(const ScrollEvent&)> onScroll;
+    /** @brief 绑定多指平移、缩放和旋转手势回调。 */
+    std::function<void(const GestureEvent&)> onGesture;
+    /** @brief 绑定 Runtime 滚动偏移变化通知。 */
     std::function<void(float)> onScrollOffsetChanged;
+    /** @brief 绑定拖动回调；捕获按钮与增量由事件携带。 */
     std::function<void(const DragEvent&)> onDrag;
+    /** @brief 绑定定时触发回调；间隔使用秒。 */
     std::function<void()> onTimer;
+    /** @brief 注册每帧更新回调；参数为本帧秒数，启用时会持续请求更新。 */
     std::function<void(float)> onFrame;
+    /** @brief 定时回调间隔秒数。 */
     float timerSeconds = 0.0f;
+    /** @brief 提供 hover 和按压状态的交互来源 id。 */
     std::string visualStateSourceId;
+    /** @brief 提供悬停状态的交互节点 id。 */
     std::string hoverOpacitySourceId;
+    /** @brief 指针变换的交互来源 id。 */
     std::string pointerRuntimeSourceId;
+    /** @brief 组件所属的稳定滚动状态 id。 */
     std::string scrollStateId;
+    /** @brief 驱动内容平移的滚动状态 id。 */
     std::string scrollContentSourceId;
+    /** @brief 接收拖动输入的滚动状态 id。 */
     std::string scrollDragSourceId;
+    /** @brief 驱动滚动条滑块位置的状态 id。 */
     std::string scrollThumbSourceId;
+    /** @brief Runtime 滚动变化时是否重新组合子内容。 */
     bool composeOnScrollOffsetChange = false;
+    /** @brief Runtime 滑块状态 id。 */
     std::string sliderStateId;
+    /** @brief 接收指针输入的 Runtime 滑块 id。 */
     std::string sliderInputSourceId;
+    /** @brief 驱动填充长度的 Runtime 滑块 id。 */
     std::string sliderFillSourceId;
+    /** @brief 驱动旋钮位置的 Runtime 滑块 id。 */
     std::string sliderKnobSourceId;
+    /** @brief 按压状态视觉缩放系数。 */
     float pressedScale = 1.0f;
+    /** @brief 非悬停时目标不透明度。 */
     float hoverHiddenOpacity = 0.0f;
+    /** @brief 悬停时目标不透明度。 */
     float hoverVisibleOpacity = 1.0f;
+    /** @brief 指针驱动变换的强度。 */
     float pointerRuntimeAmount = 0.0f;
+    /** @brief 指针驱动的最大 X 轴旋转弧度。 */
     float pointerRuntimeMaxRotateX = 0.0f;
+    /** @brief 指针驱动的最大 Y 轴旋转弧度。 */
     float pointerRuntimeMaxRotateY = 0.0f;
+    /** @brief 指针进入时的视觉缩放。 */
     float pointerRuntimeHoverScale = 1.0f;
+    /** @brief 是否由指针驱动平移。 */
     Vec2 pointerRuntimeTranslate = {0.0f, 0.0f};
+    /** @brief 当前纵向逻辑滚动偏移。 */
     float scrollOffset = 0.0f;
+    /** @brief 允许的最大纵向逻辑滚动偏移。 */
     float scrollMaxOffset = 0.0f;
+    /** @brief 滚动一步对应的逻辑距离。 */
     float scrollStep = 48.0f;
+    /** @brief 拖动映射可移动逻辑距离。 */
     float scrollDragTravel = 0.0f;
+    /** @brief 滚动条滑块可移动逻辑距离。 */
     float scrollThumbTravel = 0.0f;
     // 横向滚动轴（DevDesk git 管理器 F-07⑥ 真横滚，2026-11-13）：默认 false=纵向
     //（既有语义不变）。true 时该元素的 scrollState 偏移沿 X 轴生效——内容平移
@@ -255,26 +358,47 @@ struct Element {
     // scrollTransformForElement / updateRuntimeScrollDrag）。滚轮仍只作用纵向
     //（ScrollEvent.y）；横向靠拖拽 thumb / 悬停横向条上滚轮。
     bool scrollHorizontal = false;
+    /** @brief 归一化滑块当前值，0..1。 */
     float sliderValue = 0.0f;
+    /** @brief 归一化滑块步长，0 为连续值。 */
+    float sliderStep = 0.0f;
+    /** @brief 滑块轨道逻辑宽度。 */
     float sliderWidth = 0.0f;
+    /** @brief 滑块旋钮逻辑尺寸。 */
     float sliderKnobSize = 0.0f;
+    /** @brief Runtime 归一化滑块值改变回调。 */
     std::function<void(float)> onSliderValueChanged;
+    /** @brief 属性变化的动画过渡配置。 */
     Transition transition;
+    /** @brief 是否显式启用布局框过渡。 */
     bool explicitFrameAnimation = false;
+    /** @brief 内容变化比较键；正文变化时必须同步改变。 */
     std::string dirtyKey;
 
+    /** @brief 拥有的子节点或子菜单项目。 */
     std::vector<std::unique_ptr<Element>> children;
+    /** @brief 按绘制层级排序的借用子节点列表。 */
     std::vector<const Element*> orderedChildren;
+    /** @brief 是否隔离子树 z 层级。 */
+    bool stackingContext = false;
+    /** @brief 绑定节点区域之外的按下通知，用于关闭弹层。 */
+    std::function<void()> onOutsidePress;
+    /** @brief 子树是否需要 Runtime 更新。 */
     bool subtreeNeedsUpdate = true;
+    /** @brief 子树是否依赖外部视觉状态。 */
     bool subtreeHasDependentVisuals = false;
+    /** @brief 子树是否含背景模糊。 */
     bool subtreeHasBackdropBlur = false;
+    /** @brief 子树是否含有阻止独立保留层合并的特征。 */
     bool subtreeBlocksRetainedLayer = true;
     // 子树 zIndex 上界（含自身）：兄弟排序键。让嵌套弹层（dropdown/contextmenu
     // 等设了高 zIndex 的组件）能把整个所在子树抬到后续兄弟之上——弹层不必
     // 强制渲染在 UI 根层也能盖住后面绘制的兄弟内容（CSS 非 stacking context
     // 的 z-index 逃逸同款语义）。非重叠布局下排序结果与旧行为一致
+    /** @brief 子树有效的最高绘制层级。 */
     int subtreeMaxZIndex = 0;
 
+    /** @brief 把 DSL 元素类别映射为布局容器类型。 */
     LayoutType layoutType() const {
         if (kind == ElementKind::Row) {
             return LayoutType::Row;

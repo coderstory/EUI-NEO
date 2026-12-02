@@ -575,78 +575,107 @@ public:
         return self();
     }
 
+    /** @brief 绑定滚轮或触摸滚动回调。 */
     Derived& onScroll(std::function<void(const ScrollEvent&)> callback) {
         element_->interactive = true;
         element_->onScroll = std::move(callback);
         return self();
     }
 
+    /** @brief 绑定多指平移、缩放和旋转手势回调。 */
+    Derived& onGesture(std::function<void(const GestureEvent&)> callback) {
+        element_->interactive = true;
+        element_->onGesture = std::move(callback);
+        return self();
+    }
+
+    /** @brief 绑定 Runtime 滚动偏移变化通知。 */
     Derived& onScrollOffsetChanged(std::function<void(float)> callback) {
         element_->interactive = true;
         element_->onScrollOffsetChanged = std::move(callback);
         return self();
     }
 
+    /** @brief 指定滚动位置变化是否请求重新组合子内容。 */
     Derived& composeOnScrollOffsetChange(bool value = true) {
         element_->composeOnScrollOffsetChange = value;
         return self();
     }
 
+    /** @brief 绑定拖动回调；捕获按钮与增量由事件携带。 */
     Derived& onDrag(std::function<void(const DragEvent&)> callback) {
         element_->interactive = true;
         element_->onDrag = std::move(callback);
         return self();
     }
 
+    /** @brief 绑定定时触发回调；间隔使用秒。 */
     Derived& onTimer(float seconds, std::function<void()> callback) {
         element_->timerSeconds = std::max(0.0f, seconds);
         element_->onTimer = std::move(callback);
         return self();
     }
 
+    /** @brief 注册每帧更新回调；参数为本帧秒数，启用时会持续请求更新。 */
     Derived& onFrame(std::function<void(float)> callback) {
         element_->onFrame = std::move(callback);
         return self();
     }
 
+    /** @brief 借用指定交互节点的状态驱动视觉反馈，避免重复建立交互区域。 */
     Derived& visualStateFrom(const std::string& id, float pressedScaleValue = 0.965f);
+    /** @brief 根据指定节点的 hover 状态驱动透明度。 */
     Derived& hoverOpacityFrom(const std::string& id, float hiddenOpacity = 0.0f, float visibleOpacity = 1.0f);
+    /** @brief 让 Runtime 根据指针状态更新视觉变换，避免每次移动重新 compose。 */
     Derived& runtimePointerTransformFrom(const std::string& id,
                                          float maxRotateXRadians = 0.0f,
                                          float maxRotateYRadians = 0.0f,
                                          float hoverScale = 1.0f,
                                          float maxTranslateX = 0.0f,
                                          float maxTranslateY = 0.0f);
+    /** @brief 让 Runtime 从指定指针区域计算倾斜反馈。 */
     Derived& runtimePointerTiltFrom(const std::string& id, float maxTiltRadians, float hoverScale = 1.0f);
+    /** @brief 声明 Runtime 管理的滚动偏移、上限与步长。 */
     Derived& scrollState(const std::string& id, float offset, float maxOffset, float step = 48.0f);
+    /** @brief 让内容位置跟随指定 Runtime 滚动状态。 */
     Derived& scrollContentFrom(const std::string& id);
+    /** @brief 将指针拖动映射为指定滚动状态的偏移。 */
     Derived& scrollDragFrom(const std::string& id, float travel);
+    /** @brief 让滚动条滑块位置跟随指定 Runtime 状态；travel 为可移动逻辑距离。 */
     Derived& scrollThumbFrom(const std::string& id, float travel);
     Derived& scrollHorizontal(bool value = true);
+    /** @brief 声明 Runtime 滑块状态；value 与回调值使用 0..1。 */
     Derived& sliderState(const std::string& id,
                          float value,
                          float width,
                          float knobSize,
-                         std::function<void(float)> callback = {});
+                         std::function<void(float)> callback = {}, float step = 0.0f);
+    /** @brief 将当前区域的指针位置映射为指定 Runtime 滑块值。 */
     Derived& sliderInputFrom(const std::string& id);
+    /** @brief 让填充长度跟随指定 Runtime 滑块值。 */
     Derived& sliderFillFrom(const std::string& id);
+    /** @brief 让旋钮位置跟随指定 Runtime 滑块值。 */
     Derived& sliderKnobFrom(const std::string& id);
 
+    /** @brief 配置状态变化的过渡；duration 使用秒。 */
     Derived& transition(const Transition& value) {
         element_->transition = value;
         return self();
     }
 
+    /** @brief 配置状态变化的过渡；duration 使用秒。 */
     Derived& transition(float durationSeconds, Ease ease = Ease::OutCubic) {
         element_->transition = Transition::make(durationSeconds, ease);
         return self();
     }
 
+    /** @brief 指定内容变化键；键不变时允许复用内容缓存，正文改变必须更新键。 */
     Derived& dirtyKey(std::string value) {
         element_->dirtyKey = std::move(value);
         return self();
     }
 
+    /** @brief 选择参与过渡的属性位集合。 */
     Derived& animate(AnimProperty property) {
         element_->transition.enabled = true;
         element_->transition.properties = property;

@@ -243,7 +243,7 @@ inline void RuntimeRenderer::prepareTextElement(
 
     Rect effectiveScissor = scissorRect;
     bool effectiveHasScissor = hasScissor;
-    if (element.clip || (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible)) {
+    if (element.clip || (element.kind == ElementKind::Text && element.overflow == TextOverflow::Ellipsis)) {
         Rect clipFrame = applyRenderTransform(toPixelRect(element.frame, dpiScale), renderTransform);
         if (effectiveHasScissor) {
             if (!intersectRect(effectiveScissor, clipFrame, effectiveScissor)) {
@@ -308,7 +308,7 @@ inline void RuntimeRenderer::renderElement(
     }
     Rect effectiveScissor = scissorRect;
     bool effectiveHasScissor = hasScissor;
-    if (element.clip || (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible)) {
+    if (element.clip || (element.kind == ElementKind::Text && element.overflow == TextOverflow::Ellipsis)) {
         Rect clipFrame = applyRenderTransform(toPixelRect(element.frame, dpiScale), renderTransform);
         if (effectiveHasScissor) {
             if (!intersectRect(effectiveScissor, clipFrame, effectiveScissor)) {
@@ -1078,7 +1078,7 @@ inline void RuntimeRenderer::prepareText(
 
     const Rect frame = toPixelRect(instance.frame.value(), dpiScale);
     const float explicitWidth = element.maxWidth > 0.0f ? toPixels(element.maxWidth, dpiScale) : frame.width;
-    const float maxWidth = instance.wrap || instance.overflow != core::overflow::Visible
+    const float maxWidth = instance.wrap || instance.overflow == TextOverflow::Ellipsis
         ? std::min(explicitWidth, frame.width) : explicitWidth;
     const float lineHeight = element.lineHeight > 0.0f ? toPixels(element.lineHeight, dpiScale) : 0.0f;
     Color textColor = instance.color.value();
@@ -1111,7 +1111,7 @@ inline void RuntimeRenderer::prepareText(
     instance.primitive->setWrap(instance.wrap);
     instance.primitive->setOverflow(instance.overflow);
     int maxLines = instance.maxLines;
-    if (instance.overflow != core::overflow::Visible && frame.height > 0.0f) {
+    if (instance.maxLines > 0 && frame.height > 0.0f) {
         const float effectiveLineHeight = lineHeight > 0.0f ? lineHeight : toPixels(instance.fontSize, dpiScale) * 1.2f;
         const int heightLines = std::max(1, static_cast<int>(std::floor(frame.height / effectiveLineHeight + 0.0001f)));
         maxLines = maxLines > 0 ? std::min(maxLines, heightLines) : heightLines;
@@ -1143,7 +1143,7 @@ inline void RuntimeRenderer::renderText(
 
     const Rect frame = toPixelRect(instance.frame.value(), dpiScale);
     const float explicitWidth = element.maxWidth > 0.0f ? toPixels(element.maxWidth, dpiScale) : frame.width;
-    const float maxWidth = instance.wrap || instance.overflow != core::overflow::Visible
+    const float maxWidth = instance.wrap || instance.overflow == TextOverflow::Ellipsis
         ? std::min(explicitWidth, frame.width) : explicitWidth;
     const float lineHeight = element.lineHeight > 0.0f ? toPixels(element.lineHeight, dpiScale) : 0.0f;
     Color textColor = instance.color.value();
@@ -1176,7 +1176,7 @@ inline void RuntimeRenderer::renderText(
     instance.primitive->setWrap(instance.wrap);
     instance.primitive->setOverflow(instance.overflow);
     int maxLines = instance.maxLines;
-    if (instance.overflow != core::overflow::Visible && frame.height > 0.0f) {
+    if (instance.maxLines > 0 && frame.height > 0.0f) {
         const float effectiveLineHeight = lineHeight > 0.0f ? lineHeight : toPixels(instance.fontSize, dpiScale) * 1.2f;
         const int heightLines = std::max(1, static_cast<int>(std::floor(frame.height / effectiveLineHeight + 0.0001f)));
         maxLines = maxLines > 0 ? std::min(maxLines, heightLines) : heightLines;

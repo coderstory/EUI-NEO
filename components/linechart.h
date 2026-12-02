@@ -516,7 +516,7 @@ private:
             .size(width, tokens_.metrics.control.indicator)
             .text(value)
             .maxLines(1)
-            .overflow(core::overflow::Ellipsis)
+            .overflow(TextOverflow::Ellipsis)
             .fontSize(tokens_.metrics.typography.label)
             .lineHeight(tokens_.metrics.typography.label + tokens_.metrics.typography.lineGap)
             .color(style_.label)

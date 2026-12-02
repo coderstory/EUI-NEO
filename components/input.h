@@ -308,7 +308,7 @@ public:
                             layout.maxVerticalScroll);
                     });
                 }
-                hit.onKeyEvent([&state, allowMultiline, readOnly, onChange, onEnter, onCancel, onKeyEvent, width, inset, fontSize, fontFamily, textHeight](const core::KeyEvent& event) {
+                hit.onKeyEvent([&state, allowMultiline, readOnly, password, onChange, onEnter, onCancel, onKeyEvent, width, inset, fontSize, fontFamily, textHeight](const core::KeyEvent& event) {
                         // 用户 passthrough 先于内置编辑：返回 true 已消费，跳过内置处理。
                         if (onKeyEvent && onKeyEvent(event)) {
                             return true;
@@ -367,9 +367,9 @@ public:
                             state.selectionEnd = static_cast<int>(state.text.size());
                             state.cursor = state.selectionEnd;
                         } else if (shortcut && event.key == core::InputKey::C) {
-                            InputModel::copySelection(state);
+                            if (!password) InputModel::copySelection(state);
                         } else if (shortcut && event.key == core::InputKey::X) {
-                            if (!readOnly && InputModel::hasTextSelection(state)) {
+                            if (!readOnly && !password && InputModel::hasTextSelection(state)) {
                                 InputModel::copySelection(state);
                                 InputModel::pushUndoState(state);
                                 InputModel::eraseSelection(state);

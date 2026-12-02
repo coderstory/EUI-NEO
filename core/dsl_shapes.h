@@ -65,6 +65,9 @@ public:
         return *this;
     }
 
+    /** @brief 正值以折线描边绘制点列；NaN 点断开路径，0 恢复填充多边形。 */
+    PolygonBuilder& strokeWidth(float value) { element_->strokeWidth = std::max(0.0f, value); return *this; }
+
     PolygonBuilder& point(float x, float y) {
         element_->polygonPoints.push_back({x, y});
         return *this;

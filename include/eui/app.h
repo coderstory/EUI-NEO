@@ -21,6 +21,9 @@ struct DslWindowRequest {
     eui::Color clearColor = {0.16f, 0.18f, 0.20f, 1.0f};
     int width = 640;
     int height = 420;
+    // true 时 width/height 按 compose 逻辑单位解释、创建期折算原生像素
+    // （dsl_app_impl 从 DslWindowConfig.logicalWindowSizeValue 透传）。
+    bool logicalSize = false;
     // 尺寸约束（0 = 不约束）：透传到 WindowCreateRequest.minWidth/minHeight/
     // maxWidth/maxHeight → 后端 glfwSetWindowSizeLimits。记事本窗 need263
     // 需要 720×480 下限，否则用户可拖到任意小、断点布局失效。

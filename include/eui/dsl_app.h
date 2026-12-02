@@ -270,6 +270,8 @@ struct DslWindowConfig {
     eui::Color clearColorValue = {0.16f, 0.18f, 0.20f, 1.0f};
     int windowWidthValue = 640;
     int windowHeightValue = 420;
+    // true 时 windowWidth/HeightValue 按 compose 逻辑单位解释（logicalWindowSize() 置位）。
+    bool logicalWindowSizeValue = false;
     // 最小/最大尺寸约束（0 = 不约束，与 WindowCreateRequest 同语义）。
     // 只做透传：底层 window_backend.cpp 早已调 glfwSetWindowSizeLimits，
     // 缺的是 DSL 这一层通道（记事本模块 need263 需要 720×480 下限，

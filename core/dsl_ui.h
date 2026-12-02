@@ -53,6 +53,7 @@ public:
     ImageBuilder image(const std::string& id);
     SvgBuilder svg(const std::string& id);
 
+    /** @brief 按给定逻辑宽高完成测量与定位，更新元素的 frame。 */
     void layout(float width, float height) {
         for (const auto& root : roots_) {
             std::vector<std::pair<Element*, Node*>> links;
@@ -310,10 +311,9 @@ private:
             style.wrap = element.wrap;
             style.overflow = element.overflow;
             style.lineHeight = element.lineHeight;
-            style.overflow = element.overflow;
             style.maxLines = element.maxLines;
-            node->setMeasureFunction([style = std::move(style)](float width, float) mutable {
-                if (style.wrap || style.overflow != core::overflow::Visible) {
+            node->setMeasureFunction([style = std::move(style), constrain = element.maxLines > 0](float width, float) mutable {
+                if (style.wrap || constrain) {
                     TextStyle constrained = style;
                     if (width > 0.0f) {
                         constrained.maxWidth = style.maxWidth > 0.0f ? std::min(width, style.maxWidth) : width;
@@ -428,7 +428,7 @@ private:
 
     static bool elementBlocksRetainedLayer(const Element& element) {
         return element.clip ||
-               (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible) ||
+               (element.kind == ElementKind::Text && element.overflow == TextOverflow::Ellipsis) ||
                element.interactive ||
                element.focusable ||
                element.hasImeRect ||

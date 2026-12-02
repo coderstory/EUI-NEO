@@ -69,6 +69,7 @@ struct TextStyle {
     bool wrap = false;
     /// 单行溢出行为，默认 Clip（与本字段引入前逐字节一致）。
     TextOverflow overflow = TextOverflow::Clip;
+    int maxLines = 0;  // 0=不限行；>0 限制显示行数（与 overflow 配合生效）。
     HorizontalAlign horizontalAlign = HorizontalAlign::Left;
     VerticalAlign verticalAlign = VerticalAlign::Top;
     float lineHeight = 0.0f;
