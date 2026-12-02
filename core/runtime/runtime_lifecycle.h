@@ -67,7 +67,9 @@ inline void Runtime::compose(const std::string& pageId, float logicalWidth, floa
             setFocusedId(target->id);
         }
     }
-    if (!focusedId_.empty() && (!ui_.find(focusedId_) || isElementInDisabledTree(focusedId_))) {
+    // 只在禁用子树清焦；元素消失不清焦（DevDesk 已验收契约：md 块合并瞬间
+    // 焦点静默恢复不丢焦；上游 6daac64 的元素消失即清焦语义不吸收）。
+    if (!focusedId_.empty() && isElementInDisabledTree(focusedId_)) {
         setFocusedId({});
     }
 
