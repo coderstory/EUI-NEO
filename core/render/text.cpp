@@ -810,6 +810,9 @@ Vec2 TextPrimitive::measureTextSize(const TextStyle& style) {
 void TextPrimitive::setDefaultFontFiles(const std::string& textFontFile, const std::string& iconFontFile) {
     Impl::setDefaultFontFiles(textFontFile, iconFontFile);
 }
+std::uint64_t TextPrimitive::fontConfigurationRevision() {
+    return text_detail::defaultFontConfigurationRevision();
+}
 void TextPrimitive::setDefaultMonospaceFontFile(const std::string& monospaceFontFile) {
     Impl::setDefaultMonospaceFontFile(monospaceFontFile);
 }

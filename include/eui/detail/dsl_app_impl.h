@@ -146,7 +146,6 @@ inline void applyWindowIcon(core::window::Handle window) {
         return;
     }
 
-    request.logicalSize = config.logicalWindowSizeValue;
     core::window::setWindowIcon(window, width, height, pixels);
     stbi_image_free(pixels);
 }
@@ -161,6 +160,7 @@ void openWindow(const DslWindowConfig& config, DslWindowCompose composeFn) {
     DslWindowRequest request;
     request.title = config.titleValue.empty() ? "Window" : config.titleValue;
     request.pageId = config.pageIdValue.empty() ? request.title : config.pageIdValue;
+    request.logicalSize = config.logicalWindowSizeValue;
     request.clearColor = config.clearColorValue;
     // 最小尺寸只防 0/负数（G2：桌宠 128×128 等小窗曾被 160×120 下限强行放大）
     request.width = std::max(1, config.windowWidthValue);

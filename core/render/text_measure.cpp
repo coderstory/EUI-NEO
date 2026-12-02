@@ -110,6 +110,7 @@ TextPrimitive::TextMetrics makeTextMetrics(const std::string& text,
 namespace text_detail {
 
 void clearSharedFontStackCache() {
+    ++defaultFontConfigurationRevision();
     FontStackCache& cache = sharedFontStackCache();
     cache.entries.clear();
     cache.accessTick = 0;

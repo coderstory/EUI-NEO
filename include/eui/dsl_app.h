@@ -21,6 +21,8 @@ struct DslAppConfig {
     eui::Color clearColorValue = {0.16f, 0.18f, 0.20f, 1.0f};
     int windowWidthValue = 800;
     int windowHeightValue = 600;
+    // true 时 windowWidth/HeightValue 按 compose 逻辑单位解释（logicalWindowSize() 置位）。
+    bool logicalWindowSizeValue = false;
     int windowXValue = 0;
     int windowYValue = 0;
     bool windowPositionSetValue = false;
@@ -81,6 +83,13 @@ struct DslAppConfig {
     DslAppConfig& windowSize(int width, int height) {
         windowWidthValue = width;
         windowHeightValue = height;
+        logicalWindowSizeValue = false;
+        return *this;
+    }
+    DslAppConfig& logicalWindowSize(int width, int height) {
+        windowWidthValue = width;
+        windowHeightValue = height;
+        logicalWindowSizeValue = true;
         return *this;
     }
     DslAppConfig& windowWidth(int value) { windowWidthValue = value; return *this; }

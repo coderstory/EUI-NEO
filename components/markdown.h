@@ -1384,7 +1384,7 @@ public:
         // 重建到同一地址（悬空指针复用）——每帧清快照的 runs 指针，首查必走
         // cachedInlineLayout（内容哈希键），成本 0，杜绝错配陈旧布局。
         lastInlineLayout_.runs = nullptr;
-        auto root = layoutRoot(ui_.column(id_))
+        auto root = ui_.column(id_)
             .width(width_)
             .height(height_)
             .margin(margin_.left, margin_.top, margin_.right, margin_.bottom)
@@ -2688,8 +2688,7 @@ private:
     void buildViewport() {
         auto plan = cachedViewportLayout(markdown_, width_, style_);
         activePlan_ = plan.get();
-        auto root =
-            layoutRoot(ui_.stack(id_))
+        auto root = ui_.stack(id_)
                 .width(width_)
                 .height(height_.mode == core::SizeMode::WrapContent ? core::SizeValue::fixed(plan->height) : height_)
                 .margin(margin_.left, margin_.top, margin_.right, margin_.bottom)
@@ -2725,6 +2724,25 @@ private:
                                           ViewportLayout* plan = nullptr) {
         return plannedInlineLayout(runs, width, fontSize, lineHeight, heading, core::HorizontalAlign::Left, style, plan)
             ->measuredHeight;
+    }
+
+    static float estimateTableHeight(const std::vector<detail::MarkdownBlock>& blocks,
+                                     std::size_t begin,
+                                     std::size_t end,
+                                     float width,
+                                     const MarkdownStyle& style) {
+        if (begin >= end) {
+            return 0.0f;
+        }
+        const detail::MarkdownBlock& first = blocks[begin];
+        const float quoteInset = static_cast<float>(std::max(0, first.quoteDepth)) * 8.0f;
+        const float listInset = static_cast<float>(std::max(0, first.listDepth - 1)) * style.listIndent;
+        const float contentWidth = std::max(0.0f, width - quoteInset - listInset);
+        float height = 0.0f;
+        for (std::size_t row = begin; row < end; ++row) {
+            height += estimateTableRowHeight(blocks[row], contentWidth, style);
+        }
+        return height;
     }
 
     static float estimateTableRowHeight(const detail::MarkdownBlock& block, float contentWidth,
@@ -3218,7 +3236,7 @@ private:
                             .position(0, item.rows[index])
                             .size(contentWidth, height)
                             .content([&] {
-                                renderTableRow(tableId + ".row." + std::to_string(index), blocks[row], contentWidth);
+                                renderTableRow(tableId + ".row." + std::to_string(index), blocks[row], contentWidth, true);
                             })
                             .build();
                     }

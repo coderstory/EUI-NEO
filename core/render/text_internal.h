@@ -138,6 +138,13 @@ std::string& defaultBoldUiFontFileOverride();
 // 语义不变：setDefaultFontFiles 换默认字体时两者都必须失效。
 void clearSharedFontStackCache();
 
+// 字体配置代次：clearSharedFontStackCache 每次失效缓存时 +1；markdown 视口缓存键
+// 按 TextPrimitive::fontConfigurationRevision() 判陈旧。inline 内 static 全 TU 共享。
+inline std::uint64_t& defaultFontConfigurationRevision() {
+    static std::uint64_t value = 0;
+    return value;
+}
+
 /// 单行省略号截断：返回可保留的字形数——满足 prefixAdvance(keep) + ellipsisAdvance
 /// <= maxWidth 的最大 keep。省略号的 advance 已从预算里预扣，所以返回值直接就是
 /// 「该行保留几个原字形」。advanceAt(i) 给第 i 个字形的 advance：渲染路径传

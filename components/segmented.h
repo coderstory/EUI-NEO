@@ -91,6 +91,7 @@ public:
         const float segmentWidth = count > 0 ? width_ / static_cast<float>(count) : width_;
         const float innerInset = metrics_.spacing.tiny - metrics_.spacing.hairline;
         const float labelLineHeight = fontSize;
+        const float labelY = std::max(0.0f, (height_ - labelLineHeight) * 0.5f);
         const std::function<void(int)> onChange = onChange_;
 
         layoutRoot(ui_.stack(id_))

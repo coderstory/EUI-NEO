@@ -130,7 +130,7 @@ public:
             else if (retainedOpen) retainedOpen->open = false;
         };
 
-        layoutRoot(ui_.stack(id_))
+        ui_.stack(id_)
             .disabled(disabled_)
             .focusScope(open_)
             .onDismiss(requestClose)
@@ -176,7 +176,7 @@ public:
                     .x(metrics_.spacing.content + metrics_.spacing.micro)
                     .size(std::max(0.0f, width_ - metrics_.spacing.overlay), height)
                     .text(label)
-                    .maxLines(1).overflow(TextOverflow::Ellipsis)
+                    .maxLines(1).overflow(core::TextOverflow::Ellipsis)
                     .fontSize(metrics_.typography.body)
                     .lineHeight(metrics_.typography.body + metrics_.typography.lineGap)
                     .color(selected >= 0 ? style_.text : style_.mutedText)
@@ -198,7 +198,7 @@ public:
 
                 ui_.stack(id_ + ".popup")
                     .ignoreLayout()
-                    .zIndex(open_ ? popupZIndex_ : 0)
+                    .zIndex(open_ ? zIndex_ : 0)
                     .accessibleHidden(!open_)
                     .y(popupY)
                     .size(width_, popupHeight)
@@ -272,7 +272,7 @@ public:
                                 .size(std::max(0.0f, width_ - popupPadding * 2.0f - metrics_.spacing.panel),
                                       itemHeight)
                                 .text(items_[index])
-                                .maxLines(1).overflow(TextOverflow::Ellipsis)
+                                .maxLines(1).overflow(core::TextOverflow::Ellipsis)
                                 .fontSize(metrics_.typography.option)
                                 .lineHeight(metrics_.typography.option + metrics_.typography.lineGapTight)
                                 .verticalAlign(core::VerticalAlign::Center)
