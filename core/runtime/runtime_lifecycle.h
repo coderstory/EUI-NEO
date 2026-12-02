@@ -27,9 +27,24 @@ inline void Runtime::compose(const std::string& pageId, float logicalWidth, floa
     const Screen screen{logicalWidth, logicalHeight, contentScale};
     ui_.begin(pageId);
     ui_.setFocusedId(focusedId_);
+    ui_.setFocusVisible(focusVisible_);
     composeFn(ui_, screen);
     ui_.end();
     ui_.layout(screen);
+    const auto composedFocus = focusedId_;
+    synchronizeFocusScope();
+    if (!ui_.focusRequest_.empty()) {
+        const auto request = std::move(ui_.focusRequest_);
+        ui_.focusRequest_.clear();
+        const auto order = focusOrder();
+        if (std::find(order.begin(), order.end(), request) != order.end()) setFocusedId(request);
+    }
+    if (focusedId_ != composedFocus) {
+        // 焦点依赖的内容在本次 compose 中仍看到旧焦点；保留下一轮组合请求，直到实际执行。
+        focusComposePending_ = true;
+        ui_.end();
+        ui_.layout(screen);
+    }
     elementStructure_ = collectElementStructure();
     syncScrollStateBindings();
     // setScrollOffset() 帧末消费（core/dsl.h Ui::setScrollOffset）：在
@@ -52,7 +67,7 @@ inline void Runtime::compose(const std::string& pageId, float logicalWidth, floa
             setFocusedId(target->id);
         }
     }
-    if (!focusedId_.empty() && isElementInDisabledTree(focusedId_)) {
+    if (!focusedId_.empty() && (!ui_.find(focusedId_) || isElementInDisabledTree(focusedId_))) {
         setFocusedId({});
     }
 
@@ -76,13 +91,30 @@ inline bool Runtime::update(core::window::Handle window, float deltaSeconds, flo
     if (updateFrameToken_ == 0) {
         ++updateFrameToken_;
     }
-    if (!inputEnabled) {
+    if (inputEnabled) {
+        core::window::pollTouchInput(window, pointerScale);
+    } else {
         cancelInput(window);
+        touchScrollMoved_ = false;
+        touchScrollDistance_ = 0.0;
     }
-    std::vector<PointerEvent> pointerEvents = consumePointerEvents(window, pointerScale);
+    std::vector<std::uint64_t> pointerSequences;
+    std::vector<std::uint64_t> gestureSequences;
+    std::vector<PointerEvent> pointerEvents = consumePointerEvents(window, pointerScale, &pointerSequences);
     std::vector<KeyEvent> keyEvents = consumeKeyEvents(window);
     TextInputEvent textInputEvent = consumeTextInput(window);
     ScrollEvent scrollEvent = consumeScrollInput(window);
+    std::vector<GestureEvent> gestureEvents = consumeGestureInput(window, pointerScale, &gestureSequences);
+    for (const PointerEvent& event : pointerEvents) {
+        if (event.touch && event.isPress(PointerButton::Left)) {
+            touchScrollMoved_ = false;
+            touchScrollDistance_ = 0.0;
+        }
+    }
+    if (scrollEvent.pixelX != 0.0 || scrollEvent.pixelY != 0.0) {
+        touchScrollDistance_ += std::hypot(scrollEvent.pixelX, scrollEvent.pixelY);
+        touchScrollMoved_ = touchScrollDistance_ >= 6.0 * (dpiScale > 0.0f ? dpiScale : 1.0f);
+    }
     if (!inputEnabled) {
         for (PointerEvent& event : pointerEvents) {
             event.x = -1000000.0;
@@ -96,7 +128,7 @@ inline bool Runtime::update(core::window::Handle window, float deltaSeconds, flo
         scrollEvent = {};
     }
     animating_ = false;
-    composeRequested_ = false;
+    composeRequested_ = focusComposePending_;
     wantsHandCursor_ = false;
     wantsIBeamCursor_ = false;
     // U1 尺度契约第一版（纯增量）：本帧全部指针事件由框架在此标注"坐标空间 +
@@ -118,19 +150,42 @@ inline bool Runtime::update(core::window::Handle window, float deltaSeconds, flo
 
     syncScrollStateBindings();
     if (scrollEvent.active()) {
-        updateScroll(scrollEvent, hitTestScrollable(pointerEvents.back(), dpiScale));
+        updateScroll(scrollEvent, hitTestScrollable(pointerEvents.back(), dpiScale), dpiScale);
         hoverTargetCacheValid_ = false;
     }
     updateScrollMotion(deltaSeconds);
 
-    for (std::size_t index = 0; index < pointerEvents.size(); ++index) {
-        const PointerEvent& event = pointerEvents[index];
+    std::size_t pointerIndex = 0;
+    std::size_t gestureIndex = 0;
+    while (pointerIndex < pointerEvents.size() || gestureIndex < gestureEvents.size()) {
+        if (gestureIndex < gestureEvents.size() &&
+            (pointerIndex == pointerEvents.size() ||
+             gestureSequences[gestureIndex] < pointerSequences[pointerIndex])) {
+            const GestureEvent& event = gestureEvents[gestureIndex++];
+            if (inputEnabled || event.phase == GesturePhase::Cancel) {
+                updateGesture(event, dpiScale);
+            }
+            continue;
+        }
+        const PointerEvent& event = pointerEvents[pointerIndex];
+        if (inputEnabled && event.action == PointerAction::Press) {
+            setFocusVisible(false);
+            dismissOutsidePress(hitTestInteractive(event, dpiScale));
+        }
         if (event.isPress(PointerButton::Left)) {
             setFocusedId(hitTestFocusable(event, dpiScale));
         }
         const std::string hoverTargetId = resolveHoverTarget(event, dpiScale, inputEnabled);
-        const float eventDeltaSeconds = index + 1 == pointerEvents.size() ? deltaSeconds : 0.0f;
+        const float eventDeltaSeconds = pointerIndex + 1 == pointerEvents.size() ? deltaSeconds : 0.0f;
         updateElementTree(event, eventDeltaSeconds, dpiScale, hoverTargetId);
+        ++pointerIndex;
+    }
+    for (const PointerEvent& event : pointerEvents) {
+        if (event.touch && (event.action == PointerAction::Release || event.action == PointerAction::Cancel)) {
+            touchScrollMoved_ = false;
+            touchScrollDistance_ = 0.0;
+            break;
+        }
     }
     updateDependentVisualDirtyRegions(dpiScale);
 
@@ -158,7 +213,7 @@ inline bool Runtime::update(core::window::Handle window, float deltaSeconds, flo
 }
 
 inline bool Runtime::isAnimating() const {
-    return animating_;
+    return animating_ || focusComposePending_;
 }
 
 inline bool Runtime::composeRequested() const {
@@ -291,10 +346,15 @@ inline void Runtime::render(int windowWidth, int windowHeight, float dpiScale) {
 }
 
 inline void Runtime::shutdown(bool releaseCachedImageTextures) {
+    focusScopes_.clear();
+    focusComposePending_ = false;
+    focusVisible_ = false;
+    ui_.setFocusVisible(false);
     releaseGraphicsResources(releaseCachedImageTextures);
     instances_.clear();
     elementStructure_.clear();
     hoverTargetCacheValid_ = false;
+    gestureTargetId_.clear();
     // 元素与回调也可能持有外部 GPU 资源，不能留到设备销毁后的 Runtime 析构。
     ui_.begin();
     ui_.end();

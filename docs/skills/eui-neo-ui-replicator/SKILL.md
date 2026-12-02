@@ -16,9 +16,9 @@ When the user provides only a product idea, vague requirements, or a desired sty
 Before writing code, inspect these local sources when available:
 
 - `README.md` or `README.zh-CN.md` for app setup and public entry points.
-- `site/llms.txt` for the current public API, removed input APIs, build options, and documentation index.
-- `docs/DSL.md` for DSL element capabilities.
-- `docs/*.md` with searches for `Row`, `Column`, `Stack`, `Flow`, `SizeValue`, `ignoreLayout`, and component names for layout and component behavior.
+- `site/llms.txt` as a navigation aid for public APIs and build options; confirm exact signatures in public headers and `docs/guides/` because the summary is not exhaustive.
+- `docs/guides/dsl.md` for DSL element capabilities.
+- `docs/guides/*.md` with searches for `Row`, `Column`, `Stack`, `Flow`, `SizeValue`, `ignoreLayout`, and component names for layout and component behavior.
 - `apps/gallery/app.cpp` and `apps/gallery/pages/*.h` only as references for idiomatic multi-page composition.
 - `components/components.h` for the exported component list.
 - `components/workshop/SKILL.md` when porting an effect-heavy or CSS-like custom component.
@@ -182,14 +182,17 @@ Use these built-ins first:
 - Boolean choices: `components::checkbox`, `components::toggleSwitch`
 - Exclusive choices: `components::radio`, `components::segmented`, `components::tabs`
 - Numeric input: `components::slider`, `components::stepper`, `components::progress`
-- Text entry: `components::input`
+- Text entry: `components::input` (including `.password()` for masked, single-line secrets)
 - Menus and pickers: `components::dropdown`, `components::datePicker`, `components::timePicker`, `components::colorPicker`, `components::contextMenu`
-- Navigation: `components::navbar`, `components::sidebar`
+- Forms and navigation: `components::form`, `components::label`, `components::navbar`, `components::sidebar`, `components::menuBar`
 - Overlays and feedback: `components::dialog`, `components::toast`, `components::tooltip`
 - Data and media: `components::dataTable`, `components::carousel`, `components::lineChart`, `components::barChart`, `components::pieChart`, `components::markdown`
 - Scrolling and large collections: `components::scrollView`, `components::virtualList`, `components::virtualMasonry`
 - Hit regions: `components::mouseArea`
-- Surfaces and typography: `components::card`, `components::panel`, `components::text`, `components::image`
+- Surfaces, typography, and diagnostics: `components::card`, `components::panel`, `components::text`, `components::image`, `components::layoutDebugOverlay`, `components::theme`
+- Workshop components: `components::workshop::heartSwitch`, `components::workshop::neumorphicButton`, `components::workshop::cardSlider`, `components::workshop::tiltCard`
+
+This is a component and composition index, not an exhaustive API reference. The framework surface also includes the core DSL primitives (`Rect`, `Text`, `Image`, `Svg`, `Polygon`, `Row`, `Column`, `Stack`, `Flow`, loaders, transitions, animation, focus, accessibility, and Runtime bindings), public services (`eui::audio`, `eui::network`, `eui::image`, `eui::platform`, `eui::json`, `eui::window`, `eui::async`, `eui::animation`, and `eui::Signal`), and optional modules (`modules/keyboard`, `modules/serial`, `modules/plot`, and the examples-only `modules/ffmpeg`). Use these current guides as the API map: `dsl.md`, `layout.md`, `events.md`, `state.md`, `animation.md`, `keyboard-accessibility.md`, `images.md`, `dynamic-textures.md`, `audio.md`, `network.md`, `async.md`, `platform.md`, `modules.md`, and `shadertoy.md`; `integration.md` covers application setup and public facades. Verify exact names in headers when a guide and code disagree.
 
 For controlled components, keep business state in the page or owning model. Pass current values into the component and update them through `onChange`, `onOpenChange`, or `onDismiss`. When a builder supports signals, call the builder method `.bind(signal)`, `.bindOpen(signal)`, or `.bindVisible(signal)`; `eui::Signal<T>` itself has no `bind` method.
 
@@ -197,13 +200,16 @@ Place global overlays near the end of root composition so they sit above normal 
 
 ## Current Input Contract
 
-Use the v0.5.9 event model:
+Use the current event model:
 
 - Key callbacks receive `eui::KeyEvent` with `key`, `action`, `modifiers`, and `scanCode`.
 - Text and IME callbacks receive `eui::TextInputEvent`; never combine text input with key events.
 - Element `.onKeyEvent(...)` callbacks return `bool` to report whether they handled the event.
+- Clickable controls support Tab / Shift+Tab navigation and Enter / Space activation. Supply `.accessibleName(...)` for icon-only buttons; follow `docs/guides/keyboard-accessibility.md` for focus scopes and semantics.
 - Pointer callbacks use `action`, `button`, `buttons`, and `modifiers`.
 - Middle, right, X1, and X2 interactions must be enabled explicitly with `.acceptedButtons(...)`; left is the default.
+
+For `components::input`, `.password()` masks each UTF-8 code point in the rendered field, keeps the original value for binding and callbacks, forces single-line layout, disables copy/cut, provides an eye button to toggle the current display, and omits the value from the accessibility snapshot. Do not log or render the original value elsewhere. Password mode is a display and privacy contract; it is not encryption or secure storage.
 
 Never generate removed `KeyboardEvent`, `PointerEvent::down`, `rightDown`, `pressedThisFrame`, `releasedThisFrame`, other `*ThisFrame` fields, compatibility aliases, native button polling, or dual input paths. Do not disable retained-layer caching to work around rendering or resize behavior.
 
@@ -266,6 +272,7 @@ Prefer `components::theme::dark()`, `components::theme::light()`, `pageVisuals(t
 Use Font Awesome icon codepoints through `.icon(...)` on `components::button` or `ui.text(...).icon(...)` when an icon glyph exists. Use inline SVG for exact brand or path icons.
 
 Keep text boxes large enough for the intended strings. Set `fontSize`, `lineHeight`, `horizontalAlign`, and `verticalAlign` explicitly for polished compact controls.
+For constrained labels, use `.overflow(eui::overflow::Ellipsis).maxLines(1)`; use `.wrap().maxLines(2)` with the same overflow mode for summaries. `.overflow(eui::overflow::Clip)` hard-clips text, while `.clip()` clips an element and its subtree. Width alone permits overflow by default; wrapped text remeasures its height using allocated width. See `docs/guides/dsl.md` for text constraints and Unicode limits.
 
 ## App File Placement
 
@@ -293,9 +300,13 @@ apps/
   my_app.cpp
 ```
 
-Do not add new user apps to `examples/`. Use `examples/` only when the user explicitly asks for a built-in example, gallery page, release demo, or regression fixture.
+Do not add new user apps to `examples/`. Core API examples belong in `examples/`; module examples belong in `modules/<module>/examples/` with module-local build registration. Keyboard, serial, dynamic texture, and plot examples follow `EUI_BUILD_APPS`; the FFmpeg video player uses its own `EUI_BUILD_FFMPEG_VIDEO_EXAMPLE` opt-in. Both dynamic texture and the video player live under `modules/ffmpeg/examples/`. Keep regression fixtures in `tests/fixtures/` (or the owning module's `tests/`).
 
 ## Page Skeleton
+
+### C++ Formatting
+
+Write generated and edited DSL composition with one builder call per line, including `.build()`, indented beneath the receiver. Expand callback bodies, conditionals, and loops onto multiple lines; do not place a whole control or nested `.content(...)` body on one line. List sample variants and configuration array entries on separate lines; short color tuples may stay inline. Separate configuration, controls, and samples with blank lines. Review readability before finishing, and avoid comments that merely explain compressed code. Apply this convention to touched code without reformatting unrelated files.
 
 Write application files so the UI reads from top to bottom. Put `dslAppConfig()` near the top, then `compose()` as the root overview, then the page or region composition functions in visual order, and put small reusable helpers after the UI sections. Use short forward declarations when needed to keep this order. Comments should label meaningful sections such as root layout, sidebar, content host, Home, Settings, overlays, and custom primitive pieces; avoid line-by-line comments that repeat the code.
 

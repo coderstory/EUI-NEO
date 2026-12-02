@@ -1,3 +1,4 @@
+#include "eui/detail/window_size.h"
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -24,6 +25,7 @@
 #include "core/app/dsl_window_runtime.h"
 #include "core/app/main_window_runtime.h"
 #include "core/input/input_state.h"
+#include "core/input/touch_tracker.h"
 #include "core/platform/platform.h"
 #include "core/platform/native_bridge.h"
 #include "core/platform/window_style.h"
@@ -34,6 +36,7 @@
 #include <chrono>
 #include <memory>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -164,6 +167,9 @@ Uint32 windowIdForEvent(const SDL_Event& event) {
     case SDL_MOUSEMOTION: return event.motion.windowID;
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP: return event.button.windowID;
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP: return event.tfinger.windowID;
     default: return 0;
     }
 }
@@ -275,13 +281,84 @@ core::PointerButton pointerButton(Uint8 button) {
     }
 }
 
+struct TouchState {
+    explicit TouchState(SDL_Window* window, int width, int height, std::uint64_t generation)
+        : tracker(window), width(width), height(height), generation(generation) {}
+    core::input::TouchTracker tracker;
+    int width;
+    int height;
+    std::uint64_t generation;
+};
+
+std::unordered_map<SDL_Window*, TouchState>& touchStates() {
+    static std::unordered_map<SDL_Window*, TouchState> states;
+    return states;
+}
+
 bool processInputEvent(SDL_Window* window,
                        const SDL_Event& event,
                        bool inputEnabled,
                        bool& repaintRequested) {
     repaintRequested = false;
     switch (event.type) {
+    case SDL_FINGERDOWN:
+    case SDL_FINGERMOTION:
+    case SDL_FINGERUP: {
+        if (event.tfinger.touchId == SDL_MOUSE_TOUCHID) return true;
+        if (event.tfinger.windowID != SDL_GetWindowID(window)) {
+            return true;
+        }
+        if (!inputEnabled) {
+            touchStates().erase(window);
+            core::cancelInput(window);
+            return true;
+        }
+        auto state = touchStates().find(window);
+        const std::uint64_t generation = core::detail::inputQueue(window).touchGeneration;
+        if (state != touchStates().end() && state->second.generation != generation) {
+            touchStates().erase(state);
+            state = touchStates().end();
+        }
+        int width = 0;
+        int height = 0;
+        SDL_GetWindowSize(window, &width, &height);
+        if (width <= 0 || height <= 0) {
+            if (state != touchStates().end()) {
+                core::cancelTouchPointerInput(window);
+                core::cancelGestureInput(window);
+                core::clearTouchScrollInput(window);
+                touchStates().erase(state);
+            }
+            return true;
+        }
+        if (state == touchStates().end()) {
+            if (event.type != SDL_FINGERDOWN) return true;
+            state = touchStates().try_emplace(window, window, width, height, generation).first;
+        }
+        TouchState& touch = state->second;
+        if (touch.width != width || touch.height != height) {
+            touch.tracker.rescale(static_cast<double>(width) / touch.width,
+                                  static_cast<double>(height) / touch.height);
+            touch.width = width;
+            touch.height = height;
+        }
+        const double x = static_cast<double>(event.tfinger.x) * width;
+        const double y = static_cast<double>(event.tfinger.y) * height;
+        if (event.type == SDL_FINGERDOWN) {
+            touch.tracker.down(event.tfinger.touchId, event.tfinger.fingerId, x, y);
+        } else if (event.type == SDL_FINGERMOTION) {
+            touch.tracker.move(event.tfinger.touchId, event.tfinger.fingerId, x, y, pointerScale(window));
+        } else {
+            touch.tracker.up(event.tfinger.touchId, event.tfinger.fingerId, x, y);
+            if (touch.tracker.empty()) touchStates().erase(state);
+        }
+        repaintRequested = true;
+        return true;
+    }
     case SDL_MOUSEMOTION:
+        if (event.motion.which == SDL_TOUCH_MOUSEID) {
+            return true;
+        }
         core::queuePointerMotion(window,
                                  event.motion.x,
                                  event.motion.y,
@@ -291,6 +368,9 @@ bool processInputEvent(SDL_Window* window,
         return true;
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP:
+        if (event.button.which == SDL_TOUCH_MOUSEID) {
+            return true;
+        }
         if (const core::PointerButton button = pointerButton(event.button.button);
             button != core::PointerButton::None) {
             core::queuePointerButton(window,
@@ -358,6 +438,7 @@ bool processInputEvent(SDL_Window* window,
             event.window.event == SDL_WINDOWEVENT_MINIMIZED ||
             event.window.event == SDL_WINDOWEVENT_CLOSE) {
             core::cancelInput(window);
+            touchStates().erase(window);
         }
         return false;
     default:
@@ -488,6 +569,12 @@ std::unique_ptr<ManagedWindow> createManagedWindow(const app::DslWindowRequest& 
         return {};
     }
 
+    if (request.logicalSize) {
+        const auto size = app::detail::nativeWindowSize(request.width, request.height,
+            dpiScale(window), pointerScale(window), app::uiScale());
+        SDL_SetWindowSize(window, size.first, size.second);
+    }
+
     auto managed = std::make_unique<ManagedWindow>();
     managed->window = window;
     managed->parentWindow = parentWindow;
@@ -549,6 +636,7 @@ void destroyManagedWindow(std::unique_ptr<ManagedWindow>& managed) {
             managed->renderBackend->releaseRenderCache();
         }
         core::releaseInputQueue(managed->window);
+        touchStates().erase(managed->window);
         if (managed->renderBackend) {
             core::render::ScopedRenderBackend scopedRenderBackend(*managed->renderBackend);
             managed->content.shutdown(false);
@@ -669,6 +757,13 @@ bool updateManagedWindow(ManagedWindow& managed, float deltaSeconds, bool update
 
 } // namespace
 
+#if defined(EUI_SDL_INPUT_TESTING)
+bool eui_test_sdl_input_event(SDL_Window* window, const SDL_Event& event, bool inputEnabled) {
+    bool repaintRequested = false;
+    return processInputEvent(window, event, inputEnabled, repaintRequested);
+}
+#endif
+
 int eui_app_run() {
     core::platform::repairCurrentWorkingDirectory();
     // 必须在 SDL_Init() 之前：macOS 上启动期的「Finder 双击打开」事件
@@ -683,6 +778,8 @@ int eui_app_run() {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     SDL_SetHint(SDL_HINT_IME_INTERNAL_EDITING, "1");
 #endif
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
         return -1;
     }
@@ -723,6 +820,12 @@ int eui_app_run() {
     // 窗口效果（磨砂 Phase C）：SDL2 后端无逐像素透明 flag，window_backend 已把
     // windowEffect 按 None 降级——如实回写，activeWindowEffect() 不虚报档位。
     app::detail::setActiveWindowEffect(core::platform::WindowEffect::None);
+
+    if (app::dslAppConfig().logicalWindowSizeValue) {
+        const auto size = app::detail::nativeWindowSize(app::initialWindowWidth(), app::initialWindowHeight(),
+            dpiScale(window), pointerScale(window), app::uiScale());
+        SDL_SetWindowSize(window, size.first, size.second);
+    }
 
     auto renderBackend = core::render::createRenderBackend(window, nullptr, app::windowTransparent());
     if (!renderBackend) {
@@ -931,6 +1034,7 @@ int eui_app_run() {
 
     childWindows.destroyAll(destroyManagedWindow);
     core::releaseInputQueue(window);
+    touchStates().erase(window);
     core::platform::shutdownTray();
     renderBackend->makeCurrent();
     renderBackend->releaseRenderCache();

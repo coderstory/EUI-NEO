@@ -24,13 +24,14 @@ struct ElementSnapshot {
     int zIndex = 0;
     bool clip = false;
     std::size_t childCount = 0;
+    bool stackingContext = false;
 
     bool operator==(const ElementSnapshot& other) const {
         return id == other.id &&
                kind == other.kind &&
                zIndex == other.zIndex &&
                clip == other.clip &&
-               childCount == other.childCount;
+               childCount == other.childCount && stackingContext == other.stackingContext;
     }
 
     bool operator!=(const ElementSnapshot& other) const {
@@ -69,6 +70,7 @@ struct PolygonInstance {
     AnimatedValue<float> opacity;
     AnimatedValue<Transform> transform;
     std::vector<Vec2> points;
+    float strokeWidth = 0.0f;
 };
 
 struct TextInstance {
@@ -85,6 +87,8 @@ struct TextInstance {
     int fontWeight = 400;
     float maxWidth = 0.0f;
     bool wrap = false;
+    core::overflow overflow = core::overflow::Visible;
+    int maxLines = 0;
     TextOverflow overflow = TextOverflow::Clip;
     HorizontalAlign horizontalAlign = HorizontalAlign::Left;
     VerticalAlign verticalAlign = VerticalAlign::Top;

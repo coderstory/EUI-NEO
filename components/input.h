@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/layout.h"
+
 #include "components/theme.h"
 #include "components/input_model.h"
 #include "components/scroll.h"
@@ -14,9 +16,12 @@
 
 namespace components {
 
+/** @brief 文本输入框的颜色、尺寸及效果参数；使用 style 应用到组件。 */
 struct InputStyle {
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     InputStyle() : InputStyle(theme::dark()) {}
 
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     explicit InputStyle(const theme::ThemeColorTokens& tokens) {
         background = tokens.surface;
         focused = theme::resolveFieldFill(tokens, tokens.surface, 0.20f, 0.70f);
@@ -29,62 +34,96 @@ struct InputStyle {
         radius = tokens.metrics.radius.popup;
     }
 
+    /** @brief 背景填充色。 */
     core::Color background;
+    /** @brief 聚焦背景色，RGBA 分量使用 0..1。 */
     core::Color focused;
+    /** @brief 边框样式或颜色。 */
     core::Color border;
+    /** @brief 键盘聚焦时的边框色。 */
     core::Color focusBorder;
+    /** @brief 文字颜色，RGBA 分量使用 0..1。 */
     core::Color text;
+    /** @brief 空内容提示色。 */
     core::Color placeholder;
+    /** @brief 文本光标颜色，RGBA 分量使用 0..1。 */
     core::Color cursor;
+    /** @brief 外阴影参数。 */
     core::Shadow shadow;
+    /** @brief 圆角逻辑半径。 */
     float radius = 10.0f;
 };
 
-class InputBuilder {
+/** @brief 文本输入框声明构建器；借用 Ui，build 将配置转换为本次界面节点。 */
+class InputBuilder : public ComponentLayout<InputBuilder> {
 public:
+    /** @brief 借用 Ui 并保存稳定 id；构建器不拥有 Ui，二者仅在当前组合阶段使用。 */
     InputBuilder(core::dsl::Ui& ui, std::string id)
         : ui_(ui), id_(std::move(id)) {}
 
+    /** @brief 指定相对父容器的横向逻辑坐标；流式布局仍由父容器定位。 */
     InputBuilder& x(float value) { x_ = value; hasX_ = true; return *this; }
+    /** @brief 指定相对父容器的纵向逻辑坐标；流式布局仍由父容器定位。 */
     InputBuilder& y(float value) { y_ = value; hasY_ = true; return *this; }
+    /** @brief 指定逻辑坐标；Stack 中覆盖自动对齐位置。 */
     InputBuilder& position(float xValue, float yValue) { return x(xValue).y(yValue); }
+    /** @brief 指定宽高；UI 几何尺寸使用逻辑单位。 */
     InputBuilder& size(float width, float height) { width_ = width; height_ = height; return *this; }
+    /** @brief 设置输入框的受控 UTF-8 业务值；输入后通过 onChange 写回页面。 */
     InputBuilder& value(std::string value) { text_ = std::move(value); return *this; }
+    /** @brief 读取 Signal 当前值并绑定变化写回；Signal 必须比控件回调活得更久。 */
     InputBuilder& bind(eui::Signal<std::string>& signal) {
         value(signal.get());
         onChange([&signal](const std::string& value) { signal.set(value); });
         return *this;
     }
+    /** @brief 设置内容为空或尚未选择时显示的提示文本。 */
     InputBuilder& placeholder(std::string value) { placeholder_ = std::move(value); return *this; }
+    /** @brief 设置面向辅助技术的控件名称，避免仅依赖图标或占位符。 */
+    InputBuilder& accessibleName(std::string value) { accessibleName_ = std::move(value); return *this; }
+    /** @brief 启用多行输入；密码模式仍强制单行。 */
     InputBuilder& multiline(bool value = true) { multiline_ = value; return *this; }
     /** @brief 只读开关，默认关：开启后拦截一切文本变更（字符输入、IME 合成与
      *  提交、粘贴、删除/退格、剪切、撤销/重做、多行回车换行），保留焦点、光标
      *  移动与选择、复制和滚动；关闭时既有行为不变。 */
     InputBuilder& readOnly(bool value = true) { readOnly_ = value; return *this; }
+    /** @brief 以掩码显示输入内容；密码模式始终使用单行布局，业务值仍保持原文。 */
+    InputBuilder& password(bool value = true) { password_ = value; return *this; }
+    /** @brief 撤销和重做历史的合计字节预算，0 关闭历史；默认 8 MiB。 */
+    InputBuilder& undoByteBudget(std::size_t value) { undoByteBudget_ = value; return *this; }
     /** @brief 多行输入溢出时显示垂直滚动条，默认关闭；不影响滚轮和光标跟随。 */
     InputBuilder& scrollbar(bool value = true) { scrollbar_ = value; return *this; }
     /** @brief 多行软换行开关，默认开（need263 F-19 换行旋钮）：关闭后超宽逻辑行
      *  不再按视口切软段，整行成单显示段并横向滚动跟随光标；单行模式不受影响。 */
     InputBuilder& softWrap(bool value = true) { softWrap_ = value; return *this; }
+    /** @brief 设置逻辑字号；最终渲染由 Runtime 应用 DPI 与 UI 缩放。 */
     InputBuilder& fontSize(float value) { fontSize_ = std::max(1.0f, value); return *this; }
+    /** @brief 设置字体族或字体文件；无法加载时按字体栈回退。 */
     InputBuilder& fontFamily(std::string value) { fontFamily_ = std::move(value); return *this; }
+    /** @brief 设置内容与边缘的逻辑内缩距离。 */
     InputBuilder& inset(float value) { inset_ = std::max(0.0f, value); return *this; }
+    /** @brief 应用组件的样式值；不转移业务状态所有权。 */
     InputBuilder& style(const InputStyle& value) { style_ = value; return *this; }
+    /** @brief 由主题 token 更新组件视觉与尺寸参数；之后仍可逐项覆盖。 */
     InputBuilder& theme(const theme::ThemeColorTokens& tokens) {
         style_ = InputStyle(tokens);
         scrollStyle_ = ScrollStyle(tokens);
         metrics_ = tokens.metrics;
         return *this;
     }
+    /** @brief 配置状态变化的过渡；duration 使用秒。 */
     InputBuilder& transition(const core::Transition& value) { transition_ = value; return *this; }
+    /** @brief 配置状态变化的过渡；duration 使用秒。 */
     InputBuilder& transition(float duration, core::Ease ease = core::Ease::OutCubic) {
         transition_ = core::Transition::make(duration, ease);
         return *this;
     }
+    /** @brief 绑定控件业务值变化通知；受控用法需在回调中更新页面状态。 */
     InputBuilder& onChange(std::function<void(const std::string&)> callback) {
         onChange_ = std::move(callback);
         return *this;
     }
+    /** @brief 绑定输入确认回调。 */
     InputBuilder& onEnter(std::function<void()> callback) {
         onEnter_ = std::move(callback);
         return *this;
@@ -104,6 +143,7 @@ public:
         onContextMenu_ = std::move(callback);
         return *this;
     }
+    /** @brief 绑定输入控件的焦点变化通知。 */
     InputBuilder& onFocus(std::function<void(bool)> callback) {
         onFocus_ = std::move(callback);
         return *this;
@@ -125,17 +165,19 @@ public:
         return *this;
     }
 
+    /** @brief 把当前配置声明到 Ui；在本次 compose 中调用以生成组件节点。 */
     void build() {
         const std::string hitId = id_ + ".hit";
         const bool focused = ui_.isFocused(hitId);
         const float inset = inset_ >= 0.0f ? inset_ : metrics_.spacing.content;
         const float fontSize = fontSize_ > 0.0f ? fontSize_ : metrics_.typography.input;
         // 开启时固定预留槽位，避免溢出临界点因滚动条显隐反复改变换行宽度。
-        const float scrollbarWidth = scrollbar_ && multiline_
+        const bool allowMultiline = multiline_ && !password_;
+        const float passwordToggleWidth = password_ ? std::max(28.0f, fontSize * 1.8f) : 0.0f;
+        const float scrollbarWidth = scrollbar_ && allowMultiline
             ? std::min(metrics_.control.scrollbar, std::max(0.0f, width_ - inset * 2.0f)) : 0.0f;
         const float scrollbarGutter = scrollbarWidth > 0.0f ? scrollbarWidth + 4.0f : 0.0f;
-        const float textWidth = std::max(0.0f, width_ - inset * 2.0f - scrollbarGutter);
-        const bool allowMultiline = multiline_;
+        const float textWidth = std::max(0.0f, width_ - inset * 2.0f - scrollbarGutter - passwordToggleWidth);
         const bool readOnly = readOnly_;
         const std::function<void(const std::string&)> onChange = onChange_;
         const std::function<void()> onEnter = onEnter_;
@@ -158,13 +200,15 @@ public:
             caretHeight = std::min(naturalHeight, textLineHeight);
             caretYOffset = naturalHeight - caretHeight;
         }
-        const float textY = multiline_ ? inset : std::max(0.0f, (height_ - textLineHeight) * 0.5f);
-        const float textHeight = multiline_ ? std::max(0.0f, height_ - inset * 2.0f) : textLineHeight;
-        const float width = width_ - scrollbarGutter;
-        const float controlWidth = width_;
+        const float textY = allowMultiline ? inset : std::max(0.0f, (height_ - textLineHeight) * 0.5f);
+        const float textHeight = allowMultiline ? std::max(0.0f, height_ - inset * 2.0f) : textLineHeight;
+        const float width = width_ - scrollbarGutter - passwordToggleWidth;
+        const float controlWidth = width;
         const std::string fontFamily = fontFamily_;
         InputState& state = ui_.state<InputState>(id_);
         state.softWrap = softWrap_;
+        state.undoByteBudget = undoByteBudget_;
+        InputModel::trimHistory(state);
         if (state.text != text_) {
             const bool wasFocused = focused;
             state.text = text_;
@@ -189,8 +233,10 @@ public:
         state.selectionStart = InputModel::clampUtf8Boundary(state.text, state.selectionStart);
         state.selectionEnd = InputModel::clampUtf8Boundary(state.text, state.selectionEnd);
         const bool hasComposition = focused && !state.compositionText.empty();
-        InputState& display = InputModel::displayState(state, hasComposition);
-        const InputLayout layout = InputLayout::build(display, textWidth, textHeight, width, inset, textY, textLineHeight, fontFamily_, fontSize, multiline_);
+        InputState& sourceDisplay = InputModel::displayState(state, hasComposition);
+        const bool maskPassword = password_ && !state.passwordVisible;
+        InputState& display = maskPassword ? InputModel::maskedDisplayState(sourceDisplay) : sourceDisplay;
+        const InputLayout layout = InputLayout::build(display, textWidth, textHeight, controlWidth, inset, textY, textLineHeight, fontFamily_, fontSize, allowMultiline);
         state.horizontalScroll = display.horizontalScroll;
         state.verticalScroll = display.verticalScroll;
         const bool empty = display.text.empty();
@@ -198,18 +244,20 @@ public:
         const std::string textDirtyKey = id_ + ".text|" + std::to_string(state.textRevision) + "|" + std::to_string(display.textRevision) +
             "|" + std::to_string(static_cast<int>(std::lround(state.horizontalScroll * 64.0f))) +
             "|" + std::to_string(static_cast<int>(std::lround(state.verticalScroll * 64.0f))) +
-            (empty ? "|p" : "|v") + (hasComposition ? "|ime" : "");
-        const float renderedTextHeight = multiline_ ? layout.contentHeight : textHeight;
+            (empty ? "|p" : "|v") + (hasComposition ? "|ime" : "") + (maskPassword ? "|password" : "|text");
+        const float renderedTextHeight = allowMultiline ? layout.contentHeight : textHeight;
         const float caretX = layout.clampedCursorX();
+        const bool password = password_;
         const auto compositionRange = InputModel::selectionRange(state);
         const int compositionSize = hasComposition ? static_cast<int>(state.compositionText.size()) : 0;
-        const auto documentIndex = [hasComposition, compositionRange, compositionSize](int index) {
+        const auto documentIndex = [password, &display, hasComposition, compositionRange, compositionSize](int index) {
+            if (password) index = InputModel::sourceIndexForDisplay(display, index);
             if (!hasComposition || index <= compositionRange.first) return index;
             if (index < compositionRange.first + compositionSize) return compositionRange.first;
             return index - compositionSize + compositionRange.second - compositionRange.first;
         };
 
-        auto root = ui_.stack(id_)
+        auto root = layoutRoot(ui_.stack(id_))
             .size(width_, height_)
             .clip()
             .dirtyKey(InputModel::makeDirtyKey(state, focused, layout) + (scrollbar_ ? "|bar" : "|no-bar"));
@@ -221,6 +269,7 @@ public:
         }
         root.content([&] {
                 auto hit = ui_.rect(hitId)
+                    .accessible(core::AccessibleRole::TextInput, accessibleName_.empty() ? placeholder_ : accessibleName_, password_ ? std::string{} : state.text)
                     .size(width_, height_)
                     .color(style_.background)
                     .radius(style_.radius)
@@ -462,7 +511,7 @@ public:
                                     .position(selectionRect.x - inset, selectionRect.y - textY)
                                     .size(selectionRect.width, selectionRect.height)
                                     .color(theme::withAlpha(style_.cursor, hasComposition ? 0.12f : 0.24f))
-                                    .radius(multiline_ ? 0.0f : 3.0f)
+                                    .radius(allowMultiline ? 0.0f : 3.0f)
                                     .build();
                                 if (hasComposition) {
                                     ui_.rect(id_ + ".composition.underline." + std::to_string(index))
@@ -472,7 +521,7 @@ public:
                             }
                         }
 
-                        if (multiline_ && !empty) {
+                        if (allowMultiline && !empty) {
                             const auto& lines = layout.lineList();
                             const auto firstLine = static_cast<std::size_t>(std::max(0.0f, std::floor(state.verticalScroll / textLineHeight)));
                             const auto endLine = std::min(lines.size(), static_cast<std::size_t>(std::ceil((state.verticalScroll + textHeight) / textLineHeight)) + 1);
@@ -530,7 +579,7 @@ public:
                                 .lineHeight(textLineHeight)
                                 .color(empty ? style_.placeholder : style_.text)
                                 .wrap(false)
-                                .verticalAlign(core::VerticalAlign::Top)
+                                .verticalAlign(core::VerticalAlign::Center)
                                 .build();
                         }
 
@@ -546,6 +595,22 @@ public:
                         }
                     })
                     .build();
+
+                if (password_) {
+                    ui_.text(id_ + ".passwordToggle")
+                        .position(width_ - inset - passwordToggleWidth, 0.0f)
+                        .size(passwordToggleWidth, height_)
+                        .icon(state.passwordVisible ? 0xF070 : 0xF06E)
+                        .fontSize(std::max(12.0f, fontSize * 0.82f))
+                        .color(style_.placeholder)
+                        .horizontalAlign(core::HorizontalAlign::Center)
+                        .verticalAlign(core::VerticalAlign::Center)
+                        .accessible(core::AccessibleRole::Button,
+                                    state.passwordVisible ? "Hide password" : "Show password")
+                        .preserveFocusOnPress()
+                        .onClick([&state] { state.passwordVisible = !state.passwordVisible; })
+                        .build();
+                }
                 if (scrollbarWidth > 0.0f && textHeight > 0.0f && layout.maxVerticalScroll > 0.0f) {
                     const float thumbHeight = std::clamp(textHeight * textHeight / layout.contentHeight,
                                                         std::min(24.0f, textHeight), textHeight);
@@ -597,6 +662,8 @@ private:
 
     core::dsl::Ui& ui_;
     std::string id_;
+    std::string accessibleName_;
+    std::size_t undoByteBudget_ = 8u * 1024u * 1024u;
     InputStyle style_;
     ScrollStyle scrollStyle_;
     theme::ThemeMetricTokens metrics_;
@@ -611,6 +678,7 @@ private:
     std::string text_;
     std::string placeholder_ = "Hello EUI-NEO 😉";
     bool multiline_ = false;
+    bool password_ = false;
     bool scrollbar_ = false;
     bool softWrap_ = true;
     bool readOnly_ = false;
@@ -625,6 +693,7 @@ private:
     bool hasY_ = false;
 };
 
+/** @brief 创建文本输入框构建器；id 在页面作用域内需唯一且跨帧稳定。 */
 inline InputBuilder input(core::dsl::Ui& ui, const std::string& id) {
     return InputBuilder(ui, id);
 }

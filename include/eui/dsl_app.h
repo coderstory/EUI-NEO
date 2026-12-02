@@ -313,7 +313,13 @@ struct DslWindowConfig {
         windowHeightValue = height;
         return *this;
     }
+    /** @brief 初始客户区使用 compose 逻辑单位；继承主应用的 uiScale。 */
+    DslWindowConfig& logicalWindowSize(int width, int height) {
+        windowSize(width, height); logicalWindowSizeValue = true; return *this;
+    }
+    /** @brief 设置初始客户区宽度，保留当前原生或逻辑尺寸模式。 */
     DslWindowConfig& windowWidth(int value) { windowWidthValue = value; return *this; }
+    /** @brief 设置初始客户区高度，保留当前原生或逻辑尺寸模式。 */
     DslWindowConfig& windowHeight(int value) { windowHeightValue = value; return *this; }
     /**
      * @brief 窗口最小尺寸（拖拽/程序化缩放的硬下限；0 = 不约束）。
@@ -336,6 +342,7 @@ struct DslWindowConfig {
         windowPositionSetValue = true;
         return *this;
     }
+    /** @brief 指定子窗口是否阻止父窗口输入。 */
     DslWindowConfig& modal(bool value = true) { modalValue = value; return *this; }
     /** @brief 无边框（GLFW_DECORATED=0；桌宠/覆盖类窗口） */
     DslWindowConfig& decorated(bool value = true) { decoratedValue = value; return *this; }
@@ -441,6 +448,7 @@ struct DslWindowConfig {
         windowFocusChangedHandler = std::move(handler);
         return *this;
     }
+    /** @brief 绑定键盘逻辑键回调；文字与 IME 输入走独立接口。 */
     DslWindowConfig& onKeyEvent(std::function<void(const eui::KeyEvent&)> handler) {
         keyEventHandler = std::move(handler);
         return *this;
@@ -448,10 +456,14 @@ struct DslWindowConfig {
     std::function<void(const eui::KeyEvent&)> keyEventHandler;
 };
 
+/** @brief 由应用实现并返回生命周期稳定的启动配置引用。 */
 const DslAppConfig& dslAppConfig();
+/** @brief 由应用声明本帧界面；screen 为当前可用逻辑尺寸。 */
 void compose(eui::Ui& ui, const eui::Screen& screen);
 
+/** @brief 提交子窗口创建请求；composeFn 在子窗口的 UI 更新阶段执行。 */
 void openWindow(const DslWindowConfig& config, DslWindowCompose composeFn);
+/** @brief 提交子窗口创建请求；composeFn 在子窗口的 UI 更新阶段执行。 */
 void openWindow(const char* title, int width, int height, DslWindowCompose composeFn);
 
 } // namespace app

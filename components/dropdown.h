@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/layout.h"
+
 #include "components/theme.h"
 #include "core/dsl.h"
 #include "eui/signal.h"
@@ -12,14 +14,20 @@
 
 namespace components {
 
+/** @brief 下拉框的内部展开状态；受控模式由调用方覆盖。 */
 struct DropdownOpenState {
+    /** @brief 是否已经应用过初始状态。 */
     bool initialized = false;
+    /** @brief 当前是否展开。 */
     bool open = false;
 };
 
+/** @brief 下拉选择器的颜色、尺寸及效果参数；使用 style 应用到组件。 */
 struct DropdownStyle {
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     DropdownStyle() : DropdownStyle(theme::dark()) {}
 
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     explicit DropdownStyle(const theme::ThemeColorTokens& tokens) {
         field = tokens.surface;
         fieldHover = tokens.surfaceHover;
@@ -115,15 +123,41 @@ public:
         const float popupOffsetY = open_ ? 0.0f : (openUp_ ? 6.0f : -6.0f);
         const float popupScale = open_ ? 1.0f : 0.96f;
         const float popupY = openUp_ ? -(popupHeight + popupGap) : height + popupGap;
-        const float rootHeight = openUp_ ? height : height + popupGap + popupHeight;
         const std::function<void(int)> onChange = onChange_;
         const std::function<void(bool)> onOpenChange = onOpenChange_;
+        const std::function<void()> requestClose = [onOpenChange, retainedOpen] {
+            if (onOpenChange) onOpenChange(false);
+            else if (retainedOpen) retainedOpen->open = false;
+        };
 
-        ui_.stack(id_)
-            .size(width_, rootHeight)
+        layoutRoot(ui_.stack(id_))
+            .disabled(disabled_)
+            .focusScope(open_)
+            .onDismiss(requestClose)
+            .onOutsidePress(open_ ? requestClose : std::function<void()>{})
+            .size(width_, height)
             .zIndex(zIndex_)
             .content([&] {
                 ui_.rect(id_ + ".field")
+                    .accessible(core::AccessibleRole::ComboBox, accessibleName_.empty() ? placeholder_ : accessibleName_, label)
+                    .accessibleExpanded(open_)
+                    .onKeyEvent([onChange, onOpenChange, retainedOpen, selected, count, open = open_](const core::KeyEvent& key) {
+                        if (!key.isDown()) return false;
+                        if (key.key == core::InputKey::Escape || key.key == core::InputKey::Enter || key.key == core::InputKey::Space) {
+                            const bool next = key.key == core::InputKey::Escape ? false : !open;
+                            if (onOpenChange) onOpenChange(next);
+                            else if (retainedOpen) retainedOpen->open = next;
+                            return true;
+                        }
+                        int next = selected;
+                        if (key.key == core::InputKey::Down) ++next;
+                        else if (key.key == core::InputKey::Up) --next;
+                        else if (key.key == core::InputKey::Home) next = 0;
+                        else if (key.key == core::InputKey::End) next = count - 1;
+                        else return false;
+                        if (count > 0 && onChange) onChange(std::clamp(next, 0, count - 1));
+                        return true;
+                    })
                     .size(width_, height)
                     .states(style_.field, style_.fieldHover, style_.fieldPressed)
                     .radius(style_.radius)
@@ -142,6 +176,7 @@ public:
                     .x(metrics_.spacing.content + metrics_.spacing.micro)
                     .size(std::max(0.0f, width_ - metrics_.spacing.overlay), height)
                     .text(label)
+                    .maxLines(1).overflow(core::overflow::Ellipsis)
                     .fontSize(metrics_.typography.body)
                     .lineHeight(metrics_.typography.body + metrics_.typography.lineGap)
                     .color(selected >= 0 ? style_.text : style_.mutedText)
@@ -162,6 +197,9 @@ public:
                     .build();
 
                 ui_.stack(id_ + ".popup")
+                    .ignoreLayout()
+                    .zIndex(open_ ? popupZIndex_ : 0)
+                    .accessibleHidden(!open_)
                     .y(popupY)
                     .size(width_, popupHeight)
                     // 弹层展开档位：open 时把 popup 子树抬到常规内容档之上
@@ -207,6 +245,8 @@ public:
                             const bool active = index == selected;
                             const float itemY = popupPadding + static_cast<float>(index) * itemHeight;
                             ui_.rect(id_ + ".item." + std::to_string(index))
+                                .accessible(core::AccessibleRole::ListItem, items_[index])
+                                .accessibleChecked(active)
                                 .x(popupPadding)
                                 .y(itemY)
                                 .size(std::max(0.0f, width_ - popupPadding * 2.0f), itemHeight)
@@ -228,13 +268,14 @@ public:
 
                             ui_.text(id_ + ".item.label." + std::to_string(index))
                                 .x(popupPadding + metrics_.spacing.content)
-                                .y(itemY + std::max(0.0f, (itemHeight - metrics_.typography.option -
-                                                           metrics_.typography.lineGapTight) * 0.5f))
+                                .y(itemY)
                                 .size(std::max(0.0f, width_ - popupPadding * 2.0f - metrics_.spacing.panel),
-                                      metrics_.spacing.large)
+                                      itemHeight)
                                 .text(items_[index])
+                                .maxLines(1).overflow(core::overflow::Ellipsis)
                                 .fontSize(metrics_.typography.option)
                                 .lineHeight(metrics_.typography.option + metrics_.typography.lineGapTight)
+                                .verticalAlign(core::VerticalAlign::Center)
                                 .color(active ? style_.accent : style_.text)
                                 .transition(transition_)
                                 .animate(core::AnimProperty::TextColor)
@@ -249,6 +290,8 @@ public:
 private:
     core::dsl::Ui& ui_;
     std::string id_;
+    std::string accessibleName_;
+    bool disabled_ = false;
     std::vector<std::string> items_;
     DropdownStyle style_;
     theme::ThemeMetricTokens metrics_;
@@ -279,6 +322,7 @@ private:
     static constexpr int kPopupOpenZIndex = 900;
 };
 
+/** @brief 创建下拉选择器构建器；id 在页面作用域内需唯一且跨帧稳定。 */
 inline DropdownBuilder dropdown(core::dsl::Ui& ui, const std::string& id) {
     return DropdownBuilder(ui, id);
 }

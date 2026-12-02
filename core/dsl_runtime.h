@@ -178,11 +178,20 @@ private:
 
     void setFocusedId(const std::string& id);
 
-    void updateScroll(const ScrollEvent& event, const std::string& targetId);
+    void setFocusVisible(bool visible);
+
+    void updateScroll(const ScrollEvent& event, const std::string& targetId, float dpiScale);
+
+    void updateGesture(const GestureEvent& event, float dpiScale);
 
     void updateTextInput(const TextInputEvent& event);
 
     void updateKeyInput(const std::vector<KeyEvent>& events);
+    void dismissOutsidePress(const std::string& targetId);
+    void synchronizeFocusScope();
+    void moveFocus(bool backwards);
+    std::vector<std::string> focusOrder() const;
+    std::vector<std::pair<std::string, std::string>> focusScopes_;
 
     void updateImeCursorRect(core::window::Handle window, float dpiScale);
 
@@ -298,6 +307,7 @@ private:
     bool paintRequested_ = true;
     bool animating_ = false;
     bool composeRequested_ = false;
+    bool focusComposePending_ = false;
     bool fullPaintRequested_ = true;
     bool wantsHandCursor_ = false;
     bool wantsIBeamCursor_ = false;
@@ -308,7 +318,9 @@ private:
     PointerEvent hoverTargetCacheEvent_;
     float hoverTargetCacheDpiScale_ = 0.0f;
     std::string hoverTargetCacheId_;
+    std::string gestureTargetId_;
     std::string focusedId_;
+    bool focusVisible_ = false;
     std::function<void(const KeyEvent&)> keyEventHandler_;
     RenderTransform focusedElementRenderTransform_;
     bool focusedElementRenderTransformValid_ = false;
@@ -322,6 +334,8 @@ private:
     core::window::Handle imeCursorWindow_ = nullptr;
     Rect imeCursorRect_;
     bool imeCursorRectValid_ = false;
+    bool touchScrollMoved_ = false;
+    double touchScrollDistance_ = 0.0;
 };
 
 } // namespace core::dsl

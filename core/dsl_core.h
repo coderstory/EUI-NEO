@@ -7,6 +7,7 @@
 
 #include "core/layout.h"
 #include "core/animation.h"
+#include "core/accessibility.h"
 #include "core/input/input_types.h"
 #include "core/render/render_types.h"
 #include "core/render/image_stream.h"
@@ -28,10 +29,14 @@
 
 namespace core::dsl {
 
+/** @copydoc core::AnimProperty */
 using AnimProperty = core::AnimProperty;
+/** @copydoc core::Ease */
 using Ease = core::Ease;
+/** @copydoc core::Transition */
 using Transition = core::Transition;
 
+/** @brief 把 Unicode codepoint 编码为 UTF-8 字符串。 */
 inline std::string utf8(unsigned int codepoint) {
     std::string result;
     if (codepoint <= 0x7F) {
@@ -284,8 +289,10 @@ struct Element {
     }
 };
 
+/** @brief 按稳定作用域键和类型保存组件实例状态；释放作用域会销毁对应对象。 */
 class StateStore {
 public:
+    /** @brief 按作用域键与 T 类型取得状态；首次访问默认构造并由 StateStore 拥有。 */
     template <typename T>
     T& get(const std::string& key) {
         const std::string typedKey = key + "#" + stateTypeKey<T>();
@@ -299,6 +306,7 @@ public:
         return static_cast<StateEntry<T>*>(it->second.get())->value;
     }
 
+    /** @brief 销毁给定作用域前缀下保存的状态与子作用域。 */
     void releasePrefix(const std::string& prefix) {
         if (prefix.empty()) {
             return;
@@ -317,6 +325,7 @@ public:
         }
     }
 
+    /** @brief 移除当前容器或状态存储的全部内容。 */
     void clear() {
         entries_.clear();
     }

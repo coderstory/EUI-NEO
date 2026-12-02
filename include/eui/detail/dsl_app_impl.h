@@ -146,6 +146,7 @@ inline void applyWindowIcon(core::window::Handle window) {
         return;
     }
 
+    request.logicalSize = config.logicalWindowSizeValue;
     core::window::setWindowIcon(window, width, height, pixels);
     stbi_image_free(pixels);
 }
@@ -301,7 +302,7 @@ bool windowMaximized() {
 
 float uiScale() {
     const float configuredScale = dslAppConfig().uiScaleValue;
-    return configuredScale > 0.0f ? configuredScale : 1.0f;
+    return std::isfinite(configuredScale) && configuredScale > 0.0f ? configuredScale : 1.0f;
 }
 
 float contentScale() {

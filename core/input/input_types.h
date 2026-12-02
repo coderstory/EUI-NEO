@@ -60,50 +60,70 @@ struct KeyModifiers {
     }
 };
 
+/** @brief 逻辑键事件；与字符输入分离，包含动作、扫描码及修饰键。 */
 struct KeyEvent {
+    /** @brief 平台映射后的逻辑键；实际输入文本由 TextInputEvent 提供。 */
     InputKey key = InputKey::Unknown;
+    /** @brief 输入动作阶段。 */
     KeyAction action = KeyAction::Press;
+    /** @brief 事件发生时的键盘修饰状态。 */
     KeyModifiers modifiers;
+    /** @brief 平台原始扫描码，不等同于 Unicode 字符。 */
     int scanCode = 0;
 
+    /** @brief 查询按键或指针是否处于按下阶段。 */
     bool isDown() const {
         return action == KeyAction::Press || action == KeyAction::Repeat;
     }
 };
 
+/** @brief UTF-8 文字、粘贴或 IME 组合输入；组合文本不能直接视为已提交正文。 */
 struct TextInputEvent {
+    /** @brief 本次已提交的 UTF-8 文本，不含尚未确认的 IME 组合内容。 */
     std::string text;
+    /** @brief 粘贴的 UTF-8 文本。 */
     std::string pasteText;
+    /** @brief 尚未提交的 IME 组合文本。 */
     std::string compositionText;
+    /** @brief 当前是否仍在 IME 组合阶段。 */
     bool composing = false;
+    /** @brief IME 组合内容或阶段是否发生变化。 */
     bool compositionChanged = false;
 
+    /** @brief 查询本次文字或 IME 事件是否包含有效输入。 */
     bool hasInput() const {
         return !text.empty() || !pasteText.empty() || compositionChanged || composing ||
                !compositionText.empty();
     }
 };
 
+/** @brief 可组合的指针按钮标志。 */
 enum class PointerButton : std::uint8_t {
-    None,
-    Left,
-    Middle,
-    Right,
-    X1,
-    X2
+    None /**< 不启用该类型或标志。 */,
+    Left /**< 鼠标左键。 */,
+    Middle /**< 中键。 */,
+    Right /**< 鼠标右键。 */,
+    X1 /**< 第一个扩展侧键。 */,
+    X2 /**< 第二个扩展侧键。 */
 };
 
+/** @brief 可组合的指针按钮位集合。 */
 class PointerButtons {
 public:
+    /** @brief 可组合的指针按钮位集合。 */
     constexpr PointerButtons() = default;
+    /** @brief 可组合的指针按钮位集合。 */
     constexpr PointerButtons(PointerButton button) : bits_(bit(button)) {}
 
+    /** @brief 查询当前按钮位集合是否包含指定按钮。 */
     constexpr bool contains(PointerButton button) const {
         return button != PointerButton::None && (bits_ & bit(button)) != 0;
     }
 
+    /** @brief 查询按钮位集合是否为空。 */
     constexpr bool empty() const { return bits_ == 0; }
 
+    /** @brief 按 down 标志添加或清除指定按钮位。 */
     void set(PointerButton button, bool down) {
         if (button == PointerButton::None) {
             return;
@@ -115,14 +135,17 @@ public:
         }
     }
 
+    /** @brief 合并位标志集合，不改变输入。 */
     friend constexpr PointerButtons operator|(PointerButtons left, PointerButtons right) {
         return PointerButtons(left.bits_ | right.bits_);
     }
 
+    /** @brief 比较两个按钮位集合是否完全相同。 */
     friend constexpr bool operator==(PointerButtons left, PointerButtons right) {
         return left.bits_ == right.bits_;
     }
 
+    /** @brief 比较两个按钮位集合是否不同。 */
     friend constexpr bool operator!=(PointerButtons left, PointerButtons right) {
         return !(left == right);
     }
@@ -200,27 +223,72 @@ struct ScrollEvent {
     double x = 0.0;
     double y = 0.0;
 
-    bool active() const { return x != 0.0 || y != 0.0; }
+    /** @brief 查询当前滚动事件是否包含非零增量。 */
+    bool active() const { return x != 0.0 || y != 0.0 || pixelX != 0.0 || pixelY != 0.0; }
 };
 
+/** @brief 多指手势的生命周期阶段。 */
+enum class GesturePhase {
+    Begin /**< 开始手势。 */,
+    Update /**< 更新当前手势。 */,
+    End /**< 手势正常结束。 */,
+    Cancel /**< 取消当前按压或手势。 */
+};
+
+/** @brief 多触点手势事件，携带阶段、中心、平移、缩放与旋转变化。 */
+struct GestureEvent {
+    /** @brief 手势开始、更新、结束或取消阶段。 */
+    GesturePhase phase = GesturePhase::Update;
+    /** @brief 横向坐标，单位遵循所属类型。 */
+    double x = 0.0;
+    /** @brief 纵向坐标，单位遵循所属类型。 */
+    double y = 0.0;
+    /** @brief 本事件横向位移。 */
+    double deltaX = 0.0;
+    /** @brief 本事件纵向位移。 */
+    double deltaY = 0.0;
+    /** @brief 缩放比，1 表示不缩放。 */
+    double scale = 1.0;
+    /** @brief 本次手势的旋转增量，单位为度。 */
+    double rotation = 0.0;
+    /** @brief 参与当前手势的触点数量。 */
+    unsigned int touchCount = 0;
+};
+
+/** @brief 节点的 hover、按压、拖动和焦点状态，由 Runtime 更新。 */
 struct InteractionState {
+    /** @brief 指针是否悬停。 */
     bool hover = false;
+    /** @brief 是否保持按压。 */
     bool pressed = false;
+    /** @brief 本次更新是否形成有效点击。 */
     bool clicked = false;
+    /** @brief 本次更新是否开始按压。 */
     bool pressStarted = false;
+    /** @brief 本次更新是否释放按压。 */
     bool released = false;
+    /** @brief 当前按压是否已取消。 */
     bool canceled = false;
+    /** @brief 本次更新是否处于拖动阶段。 */
     bool drag = false;
     // 本次交互期间 drag 是否激活过（位移超阈值）。激活后即使松手回到元素内也不算 click。
     bool dragMoved = false;
+    /** @brief 是否处于启用或激活状态。 */
     bool active = false;
+    /** @brief 交互状态是否发生变化。 */
     bool changed = false;
+    /** @brief 拥有当前按压捕获的按钮。 */
     PointerButton activeButton = PointerButton::None;
+    /** @brief 拖动起点横坐标。 */
     double dragStartX = 0.0;
+    /** @brief 拖动起点纵坐标。 */
     double dragStartY = 0.0;
+    /** @brief 本帧横向拖动增量。 */
     double dragDeltaX = 0.0;
+    /** @brief 本帧纵向拖动增量。 */
     double dragDeltaY = 0.0;
 
+    /** @brief 根据命中区域、指针动作和允许按钮更新 hover、按压、拖动及点击标记。 */
     void update(const Rect& bounds,
                 const PointerEvent& event,
                 bool topmostHover,

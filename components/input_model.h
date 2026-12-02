@@ -68,6 +68,10 @@ struct InputModel {
         std::string cachedFontFamily;
         float cachedFontSize = 0.0f;
         float cachedViewportWidth = -1.0f;
+        std::size_t undoByteBudget = 8u * 1024u * 1024u;
+        bool passwordVisible = false;
+        std::unique_ptr<InputState> masked;
+        std::vector<int> displayToSource;
         bool cachedMultiline = false;
         // 多行软换行开关（need263 F-19）：false 时超宽逻辑行不切软段，
         // 整行成单显示段并横向滚动跟随光标。由 InputBuilder 每帧同步。
@@ -390,22 +394,46 @@ struct InputModel {
             state.redoStack.clear();
             return;
         }
-        constexpr size_t kMaxUndoDepth = 128;
-        state.undoStack.push_back(snapshotFor(state));
-        if (state.undoStack.size() > kMaxUndoDepth) {
-            state.undoStack.erase(state.undoStack.begin());
-        }
         state.redoStack.clear();
+        if (state.text.size() + sizeof(EditSnapshot) + 1 > state.undoByteBudget) {
+            state.undoStack.clear();
+            return;
+        }
+        state.undoStack.push_back(snapshotFor(state));
+        trimHistory(state, true);
+    }
+
+    /** @brief 历史字符串容量和快照对象的预算计费，不包含当前文档与 vector 预留槽位。 */
+    static std::size_t historyBytes(const InputState& state) {
+        std::size_t bytes = 0;
+        for (const auto* stack : {&state.undoStack, &state.redoStack})
+            for (const auto& snapshot : *stack) bytes += sizeof(EditSnapshot) + snapshot.text.capacity() + 1;
+        return bytes;
+    }
+
+    static void trimHistory(InputState& state, bool preferUndo = true) {
+        constexpr std::size_t kMaxUndoDepth = 128;
+        for (auto* stack : {&state.undoStack, &state.redoStack})
+            if (stack->size() > kMaxUndoDepth) stack->erase(stack->begin(), stack->end() - kMaxUndoDepth);
+        auto& first = preferUndo ? state.redoStack : state.undoStack;
+        auto& second = preferUndo ? state.undoStack : state.redoStack;
+        while (historyBytes(state) > state.undoByteBudget) {
+            auto& stack = first.empty() ? second : first;
+            if (stack.empty()) break;
+            stack.erase(stack.begin());
+        }
     }
 
     static bool undoEdit(InputState& state) {
         if (state.undoStack.empty()) {
             return false;
         }
-        state.redoStack.push_back(snapshotFor(state));
-        const EditSnapshot snapshot = state.undoStack.back();
+        EditSnapshot snapshot = std::move(state.undoStack.back());
         state.undoStack.pop_back();
+        if (state.text.size() + sizeof(EditSnapshot) + 1 <= state.undoByteBudget)
+            state.redoStack.push_back(snapshotFor(state));
         restoreSnapshot(state, snapshot);
+        trimHistory(state, false);
         return true;
     }
 
@@ -413,10 +441,12 @@ struct InputModel {
         if (state.redoStack.empty()) {
             return false;
         }
-        state.undoStack.push_back(snapshotFor(state));
-        const EditSnapshot snapshot = state.redoStack.back();
+        EditSnapshot snapshot = std::move(state.redoStack.back());
         state.redoStack.pop_back();
+        if (state.text.size() + sizeof(EditSnapshot) + 1 <= state.undoByteBudget)
+            state.undoStack.push_back(snapshotFor(state));
         restoreSnapshot(state, snapshot);
+        trimHistory(state, true);
         return true;
     }
 
@@ -738,6 +768,74 @@ struct InputModel {
         // 高亮规则版本随正文快照同步，组合期间使用方 bump 也能触发重高亮。
         display.styleRevision = state.styleRevision;
         return display;
+    }
+
+    static std::string maskedText(const std::string& input,
+                                  std::vector<int>* sourceToDisplay = nullptr,
+                                  std::vector<int>* displayToSource = nullptr) {
+        std::string output;
+        if (sourceToDisplay) sourceToDisplay->assign(input.size() + 1, 0);
+        if (displayToSource) {
+            displayToSource->clear();
+            displayToSource->push_back(0);
+        }
+        std::size_t offset = 0;
+        std::size_t displayOffset = 0;
+        while (offset < input.size()) {
+            const unsigned char first = static_cast<unsigned char>(input[offset]);
+            std::size_t length = 1;
+            if ((first & 0xE0u) == 0xC0u) length = 2;
+            else if ((first & 0xF0u) == 0xE0u) length = 3;
+            else if ((first & 0xF8u) == 0xF0u) length = 4;
+            if (offset + length > input.size()) length = 1;
+            for (std::size_t index = 1; index < length; ++index) {
+                if ((static_cast<unsigned char>(input[offset + index]) & 0xC0u) != 0x80u) {
+                    length = 1;
+                    break;
+                }
+            }
+            if (sourceToDisplay) {
+                for (std::size_t index = 0; index < length; ++index) {
+                    (*sourceToDisplay)[offset + index] = static_cast<int>(displayOffset);
+                }
+                (*sourceToDisplay)[offset + length] = static_cast<int>(displayOffset + 1);
+            }
+            output.push_back('*');
+            ++displayOffset;
+            if (displayToSource) displayToSource->push_back(static_cast<int>(offset + length));
+            offset += length;
+        }
+        return output;
+    }
+
+    static int sourceIndexForDisplay(const InputState& state, int displayIndex) {
+        if (state.displayToSource.empty()) return displayIndex;
+        const int clamped = std::clamp(displayIndex, 0, static_cast<int>(state.displayToSource.size() - 1));
+        return state.displayToSource[static_cast<std::size_t>(clamped)];
+    }
+
+    static InputState& maskedDisplayState(InputState& source) {
+        if (!source.masked) source.masked = std::make_unique<InputState>();
+        InputState& masked = *source.masked;
+        std::vector<int> sourceToDisplay;
+        std::string text = maskedText(source.text, &sourceToDisplay, &masked.displayToSource);
+        if (masked.text != text) {
+            masked.text = std::move(text);
+            masked.layoutCacheValid = false;
+        }
+        const auto mapIndex = [&](int index) {
+            const int clamped = std::clamp(index, 0, static_cast<int>(sourceToDisplay.size() - 1));
+            return sourceToDisplay[static_cast<std::size_t>(clamped)];
+        };
+        masked.cursor = mapIndex(source.cursor);
+        masked.selectionStart = mapIndex(source.selectionStart);
+        masked.selectionEnd = mapIndex(source.selectionEnd);
+        masked.followCaret = source.followCaret;
+        masked.horizontalScroll = source.horizontalScroll;
+        masked.verticalScroll = source.verticalScroll;
+        masked.textRevision = source.textRevision;
+        masked.compositionText.clear();
+        return masked;
     }
 
     static const std::vector<InputLayout::Line>& cachedLines(InputState& state,

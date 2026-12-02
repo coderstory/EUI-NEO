@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/layout.h"
+
 #include "components/theme.h"
 #include "components/tooltip.h"
 #include "core/dsl.h"
@@ -9,12 +11,18 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <memory>
+#include <limits>
+#include <cstdint>
 
 namespace components {
 
+/** @brief 折线图的颜色、尺寸及效果参数；使用 style 应用到组件。 */
 struct LineChartStyle {
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     LineChartStyle() : LineChartStyle(theme::dark()) {}
 
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     explicit LineChartStyle(const theme::ThemeColorTokens& tokens) {
         background = tokens.surface;
         title = tokens.text;
@@ -33,28 +41,89 @@ struct LineChartStyle {
         radius = tokens.metrics.radius.section;
     }
 
+    /** @brief 背景填充色。 */
     core::Color background;
+    /** @brief 标题颜色，RGBA 分量使用 0..1。 */
     core::Color title;
+    /** @brief 标签颜色，RGBA 分量使用 0..1。 */
     core::Color label;
+    /** @brief 图表网格线颜色。 */
     core::Color grid;
+    /** @brief 折线颜色。 */
     core::Color line;
+    /** @brief 数据点颜色。 */
     core::Color point;
+    /** @brief 数据点悬停色。 */
     core::Color pointHover;
+    /** @brief 数据点按下色。 */
     core::Color pointPressed;
+    /** @brief 数据提示框背景色。 */
     core::Color tooltipBackground;
+    /** @brief 数据提示框文字色。 */
     core::Color tooltipText;
+    /** @brief 边框样式或颜色。 */
     core::Color border;
+    /** @brief 外阴影参数。 */
     core::Shadow shadow;
+    /** @brief 圆角逻辑半径。 */
     float radius = 18.0f;
 };
 
+/** @brief 折线图的直线、曲线与阶梯连接方式。 */
 enum class LineStyle {
-    Linear,
-    Curve,
-    Step
+    Linear /**< 线性映射或线性插值。 */,
+    Curve /**< 平滑曲线连接。 */,
+    Step /**< 阶梯连接。 */
 };
 
-class LineChartBuilder {
+namespace linechart_detail {
+// 每个横向桶最多保留首、谷、峰、尾，按原始顺序输出；含缺失值的桶断开路径。
+inline std::vector<core::Vec2> downsample(const std::vector<float>& values, std::size_t first,
+    std::size_t last, float width, float height, float minimum, float maximum) {
+    std::vector<core::Vec2> points;
+    last = std::min(last, values.size());
+    first = std::min(first, last);
+    const auto count = last - first;
+    if (!count || !std::isfinite(width) || width <= 0 || !std::isfinite(minimum) ||
+        !std::isfinite(maximum) || maximum <= minimum) return points;
+    const auto buckets = std::min(count, static_cast<std::size_t>(std::max(1.0f, std::ceil(width))));
+    points.reserve(buckets * 4);
+    for (std::size_t bucket = 0; bucket < buckets; ++bucket) {
+        const auto begin = first + count * bucket / buckets;
+        const auto end = first + count * (bucket + 1) / buckets;
+        auto low = begin, high = begin;
+        bool gap = false;
+        for (auto i = begin; i < end; ++i) {
+            if (!std::isfinite(values[i])) { gap = true; continue; }
+            if (values[i] < values[low]) low = i;
+            if (values[i] > values[high]) high = i;
+        }
+        if (gap) { points.push_back({std::numeric_limits<float>::quiet_NaN(), 0}); continue; }
+        std::size_t indices[] = {begin, low, high, end - 1};
+        std::sort(std::begin(indices), std::end(indices));
+        std::size_t previous = last;
+        for (auto index : indices) {
+            if (index == previous) continue;
+            previous = index;
+            const float normalized = static_cast<float>((static_cast<double>(values[index]) - minimum) /
+                (static_cast<double>(maximum) - minimum));
+            points.push_back({count > 1 ? width * static_cast<float>(index - first) / static_cast<float>(count - 1) : width * .5f,
+                height * (1 - std::clamp(normalized, 0.0f, 1.0f))});
+        }
+    }
+    return points;
+}
+struct Cache {
+    std::shared_ptr<const std::vector<float>> source;
+    std::uint64_t revision = 0;
+    std::size_t first = 0, last = 0;
+    float width = -1, height = -1, minimum = 0, maximum = 1;
+    std::vector<core::Vec2> points;
+};
+} // namespace linechart_detail
+
+/** @brief 折线图声明构建器；借用 Ui，build 将配置转换为本次界面节点。 */
+class LineChartBuilder : public ComponentLayout<LineChartBuilder> {
     struct TooltipItem {
         std::string sourceId;
         std::string text;
@@ -107,7 +176,7 @@ public:
             displayPoints.push_back(pointAt(displayValues, index, plotX, bottomY, plotHeight, stepX));
         }
 
-        ui_.stack(id_)
+        layoutRoot(ui_.stack(id_))
             .size(width_, height_)
             .content([&] {
                 if (!chromeless_) {
@@ -202,16 +271,34 @@ public:
                         .animate(core::AnimProperty::Color)
                         .build();
 
-                    tooltips.push_back({pointId, dataLabel(index) + "  " + percent(valueAt(values_, index)), point.x, point.y});
+                    tooltips.push_back({pointId, dataLabel(index) + "  " + valueLabel(valueAt(values_, index)), point.x, point.y});
                 }
                 }
 
-                const float labelWidth = std::max(28.0f, std::min(42.0f, count > 1 ? stepX : plotWidth));
+                struct AxisLabel {
+                    int index;
+                    std::string text;
+                    float x, width;
+                };
+                std::vector<AxisLabel> labels;
                 if (!chromeless_) {
                 for (int index = 0; index < count; ++index) {
                     const core::Vec2 point = displayPoints[static_cast<std::size_t>(index)];
-                    const float labelX = std::clamp(point.x - labelWidth * 0.5f, 0.0f, std::max(0.0f, width_ - labelWidth));
-                    label(id_ + ".label." + std::to_string(index), dataLabel(index), labelX, height_ - 34.0f, labelWidth);
+                    auto text = dataLabel(index);
+                    const float measured = core::TextPrimitive::measureTextWidth(text, {}, metrics.typography.label);
+                    const float labelWidth = std::min(plotWidth, std::max(28.0f, measured + 8));
+                    const float labelX = std::clamp(point.x - labelWidth * .5f, plotX, plotX + plotWidth - labelWidth);
+                    labels.push_back({index, std::move(text), labelX, labelWidth});
+                }
+                float previousRight = -std::numeric_limits<float>::infinity();
+                for (const auto& item : labels) {
+                    const bool endpoint = item.index == 0 || item.index == count - 1;
+                    if (item.x < previousRight + 8 ||
+                        (!endpoint && item.x + item.width + 8 > labels.back().x)) {
+                        continue;
+                    }
+                    label(id_ + ".label." + std::to_string(item.index), item.text, item.x, height_ - 34.0f, item.width);
+                    previousRight = item.x + item.width;
                 }
                 }
 
@@ -239,6 +326,33 @@ public:
     }
 
 private:
+    void buildRealtime() {
+        auto& cache = ui_.state<linechart_detail::Cache>(id_ + ".samples");
+        auto source = data_ ? data_ : std::make_shared<const std::vector<float>>(std::move(values_));
+        const float w = std::max(1.0f, width_ - 56), h = std::max(1.0f, height_ - 112);
+        if (cache.source != source || cache.revision != revision_ || cache.first != first_ || cache.last != last_ ||
+            cache.width != w || cache.height != h || cache.minimum != minimum_ || cache.maximum != maximum_) {
+            cache.source = source; cache.revision = revision_; cache.first = first_; cache.last = last_;
+            cache.width = w; cache.height = h; cache.minimum = minimum_; cache.maximum = maximum_;
+            cache.points = linechart_detail::downsample(*source, first_, last_, w, h, minimum_, maximum_);
+        }
+        layoutRoot(ui_.stack(id_)).size(width_, height_).clip().content([&] {
+            ui_.rect(id_ + ".bg").size(width_, height_).color(style_.background).radius(style_.radius)
+                .border(1, style_.border).build();
+            ui_.text(id_ + ".title").x(28).y(20).size(w, 30).text(title_)
+                .fontSize(tokens_.metrics.typography.title).color(style_.title).build();
+            for (int i = 0; i < 4; ++i) ui_.rect(id_ + ".grid." + std::to_string(i)).x(28).y(70 + h * i / 3)
+                .size(w, 1).color(style_.grid).build();
+            ui_.stack(id_ + ".plot").x(26).y(68).size(w + 4, h + 4).clip().content([&] {
+                ui_.polygon(id_ + ".line").x(2).y(2).size(w, h).points(cache.points).strokeWidth(2)
+                    .color(style_.line).build();
+                if (cache.points.size() == 1 && std::isfinite(cache.points.front().x)) {
+                    const auto p = cache.points.front();
+                    ui_.rect(id_ + ".single").x(p.x).y(p.y).size(4, 4).radius(2).color(style_.line).build();
+                }
+            }).build();
+        }).build();
+    }
     struct AnimState {
         std::vector<float> display;
         std::vector<float> target;
@@ -294,13 +408,16 @@ private:
         anim.animating = moving;
     }
 
-    static core::Vec2 pointAt(const std::vector<float>& values,
+    core::Vec2 pointAt(const std::vector<float>& values,
                               int index,
                               float plotX,
                               float bottomY,
                               float plotHeight,
-                              float stepX) {
-        const float value = std::clamp(valueAt(values, index), 0.0f, 1.0f);
+                              float stepX) const {
+        const bool validRange = std::isfinite(minimum_) && std::isfinite(maximum_) && maximum_ > minimum_;
+        const double minimum = validRange ? minimum_ : 0;
+        const double maximum = validRange ? maximum_ : 1;
+        const float value = static_cast<float>(std::clamp((valueAt(values, index) - minimum) / (maximum - minimum), 0.0, 1.0));
         return {
             plotX + static_cast<float>(index) * stepX,
             bottomY - value * plotHeight
@@ -398,6 +515,8 @@ private:
             .y(y)
             .size(width, tokens_.metrics.control.indicator)
             .text(value)
+            .maxLines(1)
+            .overflow(core::overflow::Ellipsis)
             .fontSize(tokens_.metrics.typography.label)
             .lineHeight(tokens_.metrics.typography.label + tokens_.metrics.typography.lineGap)
             .color(style_.label)
@@ -406,7 +525,7 @@ private:
     }
 
     std::string dataLabel(int index) const {
-        if (index >= 0 && index < static_cast<int>(labels_.size())) {
+        if ((hasLabels_ || values_.size() == 6) && index >= 0 && index < static_cast<int>(labels_.size())) {
             return labels_[index];
         }
         return "P" + std::to_string(index + 1);
@@ -414,6 +533,22 @@ private:
 
     static std::string percent(float value) {
         return std::to_string(static_cast<int>(std::clamp(value, 0.0f, 1.0f) * 100.0f + 0.5f)) + "%";
+    }
+
+    std::string valueLabel(float value) const {
+        if (minimum_ == 0 && maximum_ == 1) {
+            return percent(value);
+        }
+        auto result = std::to_string(value);
+        if (result.find('.') != std::string::npos) {
+            while (result.back() == '0') {
+                result.pop_back();
+            }
+            if (result.back() == '.') {
+                result.pop_back();
+            }
+        }
+        return result;
     }
 
     TooltipStyle tooltipStyle() const {
@@ -429,6 +564,12 @@ private:
     std::string title_ = "LineChart";
     bool chromeless_ = false;
     std::vector<float> values_;
+    std::shared_ptr<const std::vector<float>> data_;
+    std::uint64_t revision_ = 0;
+    std::size_t first_ = 0, last_ = std::numeric_limits<std::size_t>::max();
+    float minimum_ = 0, maximum_ = 1;
+    bool realtime_ = false;
+    bool hasLabels_ = false;
     std::vector<std::string> labels_ = {"Jan", "Feb", "Mar", "Apr", "May", "Jun"};
     LineChartStyle style_;
     theme::ThemeColorTokens tokens_ = theme::dark();
@@ -438,6 +579,7 @@ private:
     float height_ = 236.0f;
 };
 
+/** @brief 创建折线图构建器；id 在页面作用域内需唯一且跨帧稳定。 */
 inline LineChartBuilder lineChart(core::dsl::Ui& ui, const std::string& id) {
     return LineChartBuilder(ui, id);
 }

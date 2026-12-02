@@ -1,0 +1,7 @@
+file(GLOB plot_example_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/scientific_plot*.cpp")
+foreach(source IN LISTS plot_example_sources)
+    get_filename_component(name "${source}" NAME_WE)
+    add_executable(${name} "${source}")
+    eui_neo_configure_bundled_app(${name})
+    target_link_libraries(${name} PRIVATE eui::module_plot)
+endforeach()

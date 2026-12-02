@@ -351,6 +351,7 @@ const X11ResourceApi& x11ResourceApi() {
     static const X11ResourceApi api = loadX11ResourceApi();
     return api;
 }
+#endif
 
 bool sendX11MoveResizeForWindow(Handle window, int direction) {
     SDL_Window* sdlWindow = static_cast<SDL_Window*>(window);
@@ -372,7 +373,6 @@ bool sendX11MoveResizeForWindow(Handle window, int direction) {
     return false;
 #endif
 }
-#endif
 
 
 } // namespace
@@ -560,6 +560,9 @@ double timeSeconds() {
 }
 
 void postEmptyEvent() {
+    // 异步任务可在窗口系统初始化前完成；此时仅保留平台帧请求标记。
+    // 未初始化的 SDL_PushEvent 会并发进入 timer 初始化路径。
+    if ((SDL_WasInit(SDL_INIT_EVENTS) & SDL_INIT_EVENTS) == 0) return;
     SDL_Event event{};
     event.type = SDL_USEREVENT;
     SDL_PushEvent(&event);
@@ -864,9 +867,14 @@ bool beginWindowResize(Handle window, WindowResizeEdge edge) {
 #include <GLFW/glfw3native.h>
 #endif
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(EUI_GLFW_NO_X11)
 #define GLFW_EXPOSE_NATIVE_X11
 #include <GLFW/glfw3native.h>
+#endif
+
+#if defined(EUI_BUNDLED_GLFW_WAYLAND_BRIDGE)
+extern "C" int eui_glfw_wayland_window_move(GLFWwindow* window);
+extern "C" int eui_glfw_wayland_window_resize(GLFWwindow* window, int edge);
 #endif
 
 #include "core/platform/ime_bridge.h"
@@ -1246,7 +1254,7 @@ void uninstallChromeHitTest(HWND hwnd) {
 #endif
 
 bool sendX11MoveResizeForWindow(Handle window, int direction) {
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(EUI_GLFW_NO_X11)
     GLFWwindow* glfwWindow = static_cast<GLFWwindow*>(window);
     if (!glfwWindow) {
         return false;
@@ -1806,10 +1814,31 @@ bool framebufferTransparent(Handle window) {
 }
 
 bool beginWindowMove(Handle window) {
+#if defined(__linux__) && !defined(__ANDROID__) && defined(GLFW_PLATFORM_WAYLAND)
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+#if defined(EUI_BUNDLED_GLFW_WAYLAND_BRIDGE)
+        return window != nullptr &&
+               eui_glfw_wayland_window_move(static_cast<GLFWwindow*>(window)) == GLFW_TRUE;
+#else
+        return false;
+#endif
+    }
+#endif
     return sendX11MoveResizeForWindow(window, kNetWmMoveResizeMove);
 }
 
 bool beginWindowResize(Handle window, WindowResizeEdge edge) {
+#if defined(__linux__) && !defined(__ANDROID__) && defined(GLFW_PLATFORM_WAYLAND)
+    if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+#if defined(EUI_BUNDLED_GLFW_WAYLAND_BRIDGE)
+        return window != nullptr &&
+               eui_glfw_wayland_window_resize(
+                   static_cast<GLFWwindow*>(window), static_cast<int>(edge)) == GLFW_TRUE;
+#else
+        return false;
+#endif
+    }
+#endif
     return sendX11MoveResizeForWindow(window, static_cast<int>(edge));
 }
 

@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>EUI-NEO</title>
+  <title>EUI-NEO · C++17 UI Framework</title>
+  <meta name="description" content="跨平台 C++17 UI 框架，支持 GLFW/SDL2 与 OpenGL/Vulkan。">
   <link rel="icon" href="../assets/icon.svg">
   <link rel="alternate" type="text/plain" href="./llms.txt" title="EUI-NEO LLM documentation">
   <link rel="stylesheet" href="./styles.css">
@@ -36,7 +37,7 @@
           <div class="hero-copy">
             <p class="eyebrow" data-i18n="hero.eyebrow">C++17 · OpenGL / Vulkan · GLFW / SDL2</p>
             <h1 data-i18n="hero.title">EUI-NEO</h1>
-            <p class="hero-lede" data-i18n="hero.lede">一个基于 C++17、支持 GLFW/SDL2 和 OpenGL/Vulkan 的跨平台高性能轻量级 UI 框架。</p>
+            <p class="hero-lede" data-i18n="hero.lede">跨平台 C++17 UI 框架。</p>
             <div class="hero-actions">
               <a class="primary-action" href="#start" data-i18n="hero.start">开始接入</a>
               <a class="secondary-action" href="https://github.com/sudoevolve/EUI-NEO" data-i18n="hero.github">GitHub</a>
@@ -49,13 +50,8 @@
               <span></span>
               <span></span>
             </div>
-            <img class="preview-image preview-image-light" src="../docs/pic/1.jpg" alt="">
-            <img class="preview-image preview-image-dark" src="../docs/pic/2.jpg" alt="">
-            <div class="preview-caption">
-              <span>Runtime</span>
-              <span>Dirty Rect</span>
-              <span>GPU Backend</span>
-            </div>
+            <img class="preview-image preview-image-light" src="../docs/assets/images/screenshot-1.jpg" alt="">
+            <img class="preview-image preview-image-dark" src="../docs/assets/images/screenshot-2.jpg" alt="">
           </div>
         </div>
         <div class="hero-stats" aria-label="Highlights">
@@ -77,40 +73,35 @@
 
       <section class="manifest">
         <div class="manifest-copy">
-          <span class="section-index">01 / WHY</span>
-          <p class="eyebrow" data-i18n="why.eyebrow">Why EUI-NEO</p>
-          <h2 data-i18n="why.title">为 C++ 应用保留速度、控制力和现代 UI 体验。</h2>
+          <h2 data-i18n="why.title">功能</h2>
         </div>
         <div class="why-grid" aria-label="EUI-NEO advantages">
           <div class="why-item">
             <span>01</span>
             <h3 data-i18n="why.performance.title">按需渲染</h3>
-            <p data-i18n="why.performance.text">静止时等待事件，有动画才推进帧；脏区缓存减少重复绘制。</p>
+            <p data-i18n="why.performance.text">空闲时等待事件，脏区与图层缓存减少重绘。</p>
           </div>
           <div class="why-item">
             <span>02</span>
             <h3 data-i18n="why.backends.title">后端可选</h3>
-            <p data-i18n="why.backends.text">GLFW / SDL2 窗口后端，OpenGL / Vulkan 渲染后端，同一套 DSL 输出。</p>
+            <p data-i18n="why.backends.text">窗口与渲染后端可独立选择。</p>
           </div>
           <div class="why-item">
             <span>03</span>
             <h3 data-i18n="why.cpp.title">C++ 直写</h3>
-            <p data-i18n="why.cpp.text">无需引入 WebView 或脚本运行时，直接在 C++17 项目里声明界面和状态。</p>
+            <p data-i18n="why.cpp.text">用 C++ 声明界面和状态。</p>
           </div>
           <div class="why-item">
             <span>04</span>
-            <h3 data-i18n="why.components.title">组件齐全</h3>
-            <p data-i18n="why.components.text">输入、弹层、选择器、表格、图表和滚动容器覆盖工具型应用常见场景。</p>
+            <h3 data-i18n="why.components.title">数据与交互</h3>
+            <p data-i18n="why.components.text">表格排序与筛选、曲线降采样、键盘导航。</p>
           </div>
         </div>
       </section>
 
       <section class="start" id="start">
         <div class="section-heading">
-          <span class="section-index">02 / START</span>
-          <p class="eyebrow" data-i18n="start.eyebrow">Quick Start</p>
           <h2 data-i18n="start.title">快速开始</h2>
-          <p data-i18n="start.lede">只需一个 CMakeLists.txt 和一个 main.cpp，CMake 会自动拉取 EUI-NEO。</p>
         </div>
         <div class="start-steps">
           <article class="start-step">
@@ -196,44 +187,39 @@ void compose(eui::Ui&amp; ui, const eui::Screen&amp; screen) {
               <pre><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 
-# Windows: .\\build\\Release\\my_app.exe
+# Windows: .\build\Release\my_app.exe
 # Linux/macOS: ./build/my_app</code></pre>
             </div>
           </article>
         </div>
         <div class="start-links">
-          <a class="secondary-action" href="../docs/集成指南.md" data-i18n="start.guide">安装与进阶接入</a>
+          <a class="secondary-action" href="../docs/guides/integration.md" data-i18n="start.guide">集成指南</a>
         </div>
       </section>
 
       <section class="components-band" id="components">
         <div>
-          <span class="section-index">03 / LAYER</span>
-          <p class="eyebrow" data-i18n="components.eyebrow">Component Layer</p>
-          <h2 data-i18n="components.title">为工具型界面准备的组件层</h2>
-          <p data-i18n="components.lede">按钮、输入、弹层、选择器、图表和数据表都只组合 DSL 树，不穿透后端 primitive。</p>
+          <h2 data-i18n="components.title">组件</h2>
         </div>
         <div class="component-list" id="componentList"></div>
       </section>
 
       <section class="showcase" aria-label="Gallery">
-        <img src="../docs/pic/示例1.jpg" alt="EUI-NEO example interface">
-        <img src="../docs/pic/示例2.jpg" alt="EUI-NEO example interface">
+        <img src="../docs/assets/images/example-1.jpg" alt="EUI-NEO example interface">
+        <img src="../docs/assets/images/example-2.jpg" alt="EUI-NEO example interface">
       </section>
 
       <section class="doc-search" id="docs">
         <div class="section-heading split-heading">
           <div>
-            <span class="section-index">04 / INDEX</span>
-            <p class="eyebrow" data-i18n="docs.eyebrow">Documentation</p>
-            <h2 data-i18n="docs.title">查找架构、组件和集成文档</h2>
+            <h2 data-i18n="docs.title">文档</h2>
           </div>
-          <p data-i18n="docs.lede">按渲染、输入、组件、平台能力或构建流程快速定位仓库文档。</p>
+          <p data-i18n="docs.lede">文档对应当前源码，发布版本见 Releases。</p>
         </div>
         <div class="search-panel">
           <label class="search-box">
             <span data-i18n="docs.searchLabel">搜索</span>
-            <input id="docSearch" type="search" autocomplete="off" data-i18n-placeholder="docs.searchPlaceholder" placeholder="搜索 DSL、Vulkan、IME、组件、布局...">
+            <input id="docSearch" type="search" autocomplete="off" data-i18n-placeholder="docs.searchPlaceholder" placeholder="标题或关键词">
           </label>
           <div class="filters" id="docFilters" aria-label="Document filters"></div>
         </div>
@@ -241,29 +227,24 @@ cmake --build build --config Release --parallel
       </section>
 
       <section class="rendering" id="rendering">
-        <div class="section-heading split-heading">
-          <div>
-            <span class="section-index">05 / RENDER</span>
-            <p class="eyebrow" data-i18n="rendering.eyebrow">Rendering Core</p>
-            <h2 data-i18n="rendering.title">统一 Runtime，双渲染后端</h2>
-          </div>
-          <p data-i18n="rendering.lede">窗口、输入、Runtime 和 GPU 后端各守边界，让同一套 DSL 输出到 OpenGL 或 Vulkan。</p>
+        <div class="section-heading">
+          <h2 data-i18n="rendering.title">渲染</h2>
         </div>
         <div class="render-flow">
           <div class="flow-item">
             <span>01</span>
             <h3 data-i18n="flow.compose.title">Compose</h3>
-            <p data-i18n="flow.compose.text">C++ DSL 构建 UI 树，Runtime 负责布局、状态同步和交互派发。</p>
+            <p data-i18n="flow.compose.text">构建 UI 树，计算布局并派发交互。</p>
           </div>
           <div class="flow-item">
             <span>02</span>
             <h3 data-i18n="flow.dirty.title">Dirty Rect</h3>
-            <p data-i18n="flow.dirty.text">按 id 缓存图元，变化时计算保守脏区，必要时升级 full redraw。</p>
+            <p data-i18n="flow.dirty.text">合并变化区域，重绘受影响的内容。</p>
           </div>
           <div class="flow-item">
             <span>03</span>
             <h3 data-i18n="flow.backend.title">Backend</h3>
-            <p data-i18n="flow.backend.text">OpenGL 与 Vulkan 各自管理 pipeline、atlas、texture 和 frame lifecycle。</p>
+            <p data-i18n="flow.backend.text">OpenGL / Vulkan 管理 GPU 资源与绘制。</p>
           </div>
         </div>
       </section>
@@ -276,7 +257,7 @@ cmake --build build --config Release --parallel
           <div class="contributor-track" id="contributorTrack"></div>
         </div>
       </div>
-      <p class="footer-copyright">© <span id="footerYear"></span> <a href="https://github.com/sudoevolve" target="_blank" rel="noopener">sudoevolve</a><span data-i18n="footer.rights"> · 保留所有权利</span></p>
+      <p class="footer-copyright">© <span id="footerYear"></span> <a href="https://github.com/sudoevolve" target="_blank" rel="noopener">sudoevolve</a><span data-i18n="footer.rights"> · Apache License 2.0</span></p>
     </footer>
   </div>
 

@@ -19,8 +19,10 @@
 
 namespace core::dsl {
 
+/** @brief 每个 Runtime 的声明式界面构建上下文；begin/end 组织一次组合，稳定 id 用于跨帧状态复用。 */
 class Ui {
 public:
+    /** @brief 开始一次指定页面的 UI 声明；同一页面的 id 在帧间保持稳定。 */
     void begin(const std::string& pageId = "") {
         pageId_ = pageId;
         roots_.clear();
@@ -168,6 +170,10 @@ private:
         return id;
     }
 
+    void setFocusVisible(bool visible) {
+        focusVisible_ = visible;
+    }
+
     std::vector<std::string> consumeReleasedStateScopes() {
         std::vector<std::string> scopes = std::move(releasedStateScopes_);
         releasedStateScopes_.clear();
@@ -304,8 +310,20 @@ private:
             style.wrap = element.wrap;
             style.overflow = element.overflow;
             style.lineHeight = element.lineHeight;
-            const Vec2 intrinsicSize = TextPrimitive::measureTextSize(style);
-            node->setIntrinsicSize(intrinsicSize.x, intrinsicSize.y);
+            style.overflow = element.overflow;
+            style.maxLines = element.maxLines;
+            node->setMeasureFunction([style = std::move(style)](float width, float) mutable {
+                if (style.wrap || style.overflow != core::overflow::Visible) {
+                    TextStyle constrained = style;
+                    if (width > 0.0f) {
+                        constrained.maxWidth = style.maxWidth > 0.0f ? std::min(width, style.maxWidth) : width;
+                    }
+                    const Vec2 size = TextPrimitive::measureTextSize(constrained);
+                    return LayoutRect{0.0f, 0.0f, size.x, size.y};
+                }
+                const Vec2 size = TextPrimitive::measureTextSize(style);
+                return LayoutRect{0.0f, 0.0f, size.x, size.y};
+            });
         }
 
         Node* raw = node.get();
@@ -345,7 +363,9 @@ private:
         for (const auto& child : element.children) {
             element.orderedChildren.push_back(child.get());
             rebuildOrderedChildren(*child);
-            element.subtreeMaxZIndex = std::max(element.subtreeMaxZIndex, child->subtreeMaxZIndex);
+            if (!element.stackingContext) {
+                element.subtreeMaxZIndex = std::max(element.subtreeMaxZIndex, child->subtreeMaxZIndex);
+            }
             element.subtreeNeedsUpdate = element.subtreeNeedsUpdate || child->subtreeNeedsUpdate;
             element.subtreeHasDependentVisuals = element.subtreeHasDependentVisuals || child->subtreeHasDependentVisuals;
             element.subtreeHasBackdropBlur = element.subtreeHasBackdropBlur || child->subtreeHasBackdropBlur;
@@ -408,6 +428,7 @@ private:
 
     static bool elementBlocksRetainedLayer(const Element& element) {
         return element.clip ||
+               (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible) ||
                element.interactive ||
                element.focusable ||
                element.hasImeRect ||
@@ -453,8 +474,11 @@ private:
     std::string pendingFocusId_;  // requestFocus() 挂起请求（Runtime 帧末取件）
     // setScrollOffset() 挂起请求（Runtime 帧末取件；per-id 去重只留最后值）
     std::vector<std::pair<std::string, float>> pendingScrollOffsets_;
+    bool focusVisible_ = false;
     StateStore stateStore_;
     std::vector<std::string> releasedStateScopes_;
+    std::string focusRequest_;
+    std::string generatedFocusRingOwner_;
     std::size_t generatedId_ = 0;
 };
 
@@ -464,6 +488,12 @@ Derived& BuilderBase<Derived>::content(Fn&& compose) {
     ui_->push(element_);
     std::forward<Fn>(compose)();
     ui_->pop();
+    return self();
+}
+
+template <typename Derived>
+Derived& BuilderBase<Derived>::focusGroup(const std::string& id) {
+    element_->focusGroup = ui_->resolveId(id);
     return self();
 }
 
@@ -552,9 +582,10 @@ Derived& BuilderBase<Derived>::sliderState(const std::string& id,
                                            float value,
                                            float width,
                                            float knobSize,
-                                           std::function<void(float)> callback) {
+                                           std::function<void(float)> callback, float step) {
     element_->sliderStateId = ui_->resolveId(id);
     element_->sliderValue = std::clamp(value, 0.0f, 1.0f);
+    element_->sliderStep = std::isfinite(step) && step > 0 ? step : 0;
     element_->sliderWidth = std::max(0.0f, width);
     element_->sliderKnobSize = std::max(0.0f, knobSize);
     element_->onSliderValueChanged = std::move(callback);

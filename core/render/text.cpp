@@ -18,6 +18,7 @@
 #include "core/render/render_backend.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -39,6 +40,12 @@ struct AtlasPage {
     int x = 1;
     int y = 1;
     int rowHeight = 0;
+struct GlyphAdvance {
+    unsigned int index = std::numeric_limits<unsigned int>::max();
+    float advance = 0.0f;
+    float height = 0.0f;
+};
+
     std::uint64_t generation = 0;
     std::vector<unsigned char> pixels;
     std::unordered_map<std::string, TextPrimitive::Glyph> glyphs;
@@ -48,6 +55,9 @@ struct SharedTextAtlas {
     AtlasPage gray;
     AtlasPage color;
     int references = 0;
+    // Direct mapped, 6 KiB per fixed-size face. Collisions replace one slot;
+    // unusual character sets cannot grow a cache or trigger an eviction scan.
+    std::array<GlyphAdvance, 512> advances;
 };
 
 SharedTextAtlas& sharedTextAtlas() {
@@ -72,6 +82,7 @@ bool ensureAtlasPage(AtlasPage& page, int width, int height, int channels) {
     page.y = 1;
     page.rowHeight = 0;
     page.generation = ++textAtlasGenerationCounter();
+        advances = std::move(other.advances);
     page.pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * static_cast<std::size_t>(channels), 0);
     return !page.pixels.empty();
 }
@@ -114,6 +125,8 @@ std::string glyphCacheKey(const text_detail::FontFace& face, float fontSize, uns
            std::to_string(static_cast<int>(std::round(fontSize * 64.0f))) + "#" +
            (colored ? "color#" : "gray#") +
            std::to_string(glyphIndex);
+    core::overflow overflow = core::overflow::Visible;
+    int maxLines = 0;
 }
 
 bool appendToAtlas(AtlasPage& page,
@@ -138,6 +151,8 @@ bool appendToAtlas(AtlasPage& page,
     const int copyChannels = std::min(channels, page.channels);
     for (int row = 0; row < height; ++row) {
         const auto dstOffset = (static_cast<std::size_t>(page.y + row) * static_cast<std::size_t>(page.width) +
+        combine(std::hash<int>{}(static_cast<int>(key.overflow)));
+        combine(std::hash<int>{}(key.maxLines));
                                 static_cast<std::size_t>(page.x)) *
                                static_cast<std::size_t>(page.channels);
         const auto srcOffset = static_cast<std::size_t>(row) * static_cast<std::size_t>(width) * static_cast<std::size_t>(channels);
@@ -174,6 +189,8 @@ std::vector<unsigned char> copyGrayBitmap(const FT_Bitmap& bitmap) {
     for (unsigned int row = 0; row < bitmap.rows; ++row) {
         const unsigned char* source = bitmap.pitch >= 0
             ? base + static_cast<ptrdiff_t>(row) * pitch
+    int usedWidth = 0;
+    int usedHeight = 0;
             : base - static_cast<ptrdiff_t>(row) * pitch;
         std::copy(source, source + bitmap.width, compact.begin() + static_cast<ptrdiff_t>(row) * bitmap.width);
     }
@@ -285,6 +302,11 @@ void TextPrimitive::Impl::destroy() {
     releaseSharedTextAtlas();
     fontInfoStorage_.reset();
     glyphs_.clear();
+std::uint64_t& defaultFontConfigurationRevision() {
+    static std::uint64_t value = 0;
+    return value;
+}
+
     glyphs_.rehash(0);
     lines_.clear();
     vertices_.clear();
@@ -801,6 +823,8 @@ TextPrimitive::TextMetrics TextPrimitive::measureTextMetrics(const std::string& 
 Vec2 TextPrimitive::measureTextSize(const TextStyle& style) {
     return Impl::measureTextSize(style);
 }
+std::uint64_t TextPrimitive::fontConfigurationRevision() { return core::defaultFontConfigurationRevision(); }
+
 void TextPrimitive::setDefaultFontFiles(const std::string& textFontFile, const std::string& iconFontFile) {
     Impl::setDefaultFontFiles(textFontFile, iconFontFile);
 }
@@ -825,3 +849,110 @@ std::vector<std::string> TextPrimitive::systemFontFamilies() {
 }
 
 } // namespace core
+bool isRegionalIndicator(unsigned int codepoint) {
+    return codepoint >= 0x1F1E6 && codepoint <= 0x1F1FF;
+}
+
+// 保留组合音标、变体选择符和常见 emoji 序列，避免在同一显示簇内换行或省略。
+size_t textClusterEnd(const std::vector<TextPrimitive::ShapedGlyph>& glyphs, size_t start) {
+    size_t end = start + 1;
+    while (end < glyphs.size()) {
+        const unsigned int cp = glyphs[end].codepoint;
+        const unsigned int previous = glyphs[end - 1].codepoint;
+        if (isCombiningMark(cp) || cp == 0x200D || previous == 0x200D ||
+            (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF) ||
+            (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0020 && cp <= 0xE007F) ||
+            (end == start + 1 && isRegionalIndicator(previous) && isRegionalIndicator(cp))) {
+            ++end;
+        } else {
+            break;
+        }
+    }
+    return end;
+}
+
+struct TextLineLayout {
+    std::vector<TextPrimitive::ShapedGlyph> glyphs;
+    float width = 0.0f;
+    bool truncated = false;
+};
+
+struct TextLayout {
+    std::vector<TextLineLayout> lines{1};
+    Vec2 size;
+    bool truncated = false;
+};
+
+template <typename Shape>
+TextLayout layoutText(const TextStyle& style, Shape&& shape) {
+    TextLayout result;
+    const float width = std::max(0.0f, style.maxWidth);
+    const auto nextLine = [&] {
+        if (style.maxLines > 0 && result.lines.size() >= static_cast<size_t>(style.maxLines)) {
+            result.lines.back().truncated = true;
+            return false;
+        }
+        result.lines.emplace_back();
+        return true;
+    };
+    bool stopped = false;
+    size_t paragraphStart = 0;
+    while (!stopped && paragraphStart <= style.text.size()) {
+        const size_t newline = style.text.find('\n', paragraphStart);
+        const size_t end = newline == std::string::npos ? style.text.size() : newline;
+        std::string paragraph = style.text.substr(paragraphStart, end - paragraphStart);
+        if (!paragraph.empty() && paragraph.back() == '\r') paragraph.pop_back();
+        const auto glyphs = shape(paragraph);
+        for (size_t start = 0; start < glyphs.size();) {
+            const size_t clusterEnd = textClusterEnd(glyphs, start);
+            float advance = 0.0f;
+            for (size_t i = start; i < clusterEnd; ++i) advance += glyphs[i].advance;
+            if (style.wrap && width > 0.0f && !result.lines.back().glyphs.empty() &&
+                result.lines.back().width + advance > width) {
+                if (!nextLine()) {
+                    stopped = true;
+                    break;
+                }
+            }
+            auto& line = result.lines.back();
+            line.glyphs.insert(line.glyphs.end(), glyphs.begin() + start, glyphs.begin() + clusterEnd);
+            line.width += advance;
+            start = clusterEnd;
+        }
+        if (stopped || newline == std::string::npos) break;
+        if (!nextLine()) break;
+        paragraphStart = newline + 1;
+    }
+    std::vector<TextPrimitive::ShapedGlyph> ellipsis;
+    for (auto& line : result.lines) {
+        const bool widthExceeded = width > 0.0f && line.width > width;
+        line.truncated = line.truncated || (widthExceeded && style.overflow != core::overflow::Visible);
+        result.truncated = result.truncated || line.truncated;
+        if (line.truncated && style.overflow == core::overflow::Ellipsis) {
+            if (ellipsis.empty()) ellipsis = shape("\xE2\x80\xA6");
+            float markerWidth = 0.0f;
+            for (const auto& glyph : ellipsis) markerWidth += glyph.advance;
+            // 从头扫描簇边界，只保留能与省略号一起容纳的完整前缀。
+            float prefixWidth = 0.0f;
+            size_t keep = 0;
+            while (keep < line.glyphs.size()) {
+                const size_t end = textClusterEnd(line.glyphs, keep);
+                float advance = 0.0f;
+                for (size_t i = keep; i < end; ++i) advance += line.glyphs[i].advance;
+                if (width > 0.0f && prefixWidth + advance + markerWidth > width) break;
+                prefixWidth += advance;
+                keep = end;
+            }
+            line.glyphs.resize(keep);
+            line.glyphs.insert(line.glyphs.end(), ellipsis.begin(), ellipsis.end());
+            line.width = prefixWidth + markerWidth;
+        }
+        const float visibleWidth = width > 0.0f && style.overflow != core::overflow::Visible
+            ? std::min(width, line.width) : line.width;
+        result.size.x = std::max(result.size.x, visibleWidth);
+    }
+    const float lineHeight = style.lineHeight > 0.0f ? style.lineHeight : style.fontSize * 1.2f;
+    result.size.y = static_cast<float>(result.lines.size()) * lineHeight;
+    return result;
+}
+

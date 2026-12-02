@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/layout.h"
+
 #include "components/theme.h"
 #include "core/dsl.h"
 #include "core/render/text.h"
@@ -12,9 +14,12 @@
 
 namespace components {
 
+/** @brief 开关的颜色、尺寸及效果参数；使用 style 应用到组件。 */
 struct SwitchStyle {
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     SwitchStyle() : SwitchStyle(theme::dark()) {}
 
+    /** @brief 初始化组件样式；传入主题时从对应 token 推导视觉参数。 */
     explicit SwitchStyle(const theme::ThemeColorTokens& tokens) {
         off = core::mixColor(tokens.surfaceHover, tokens.surfaceActive, 0.30f);
         on = tokens.primary;
@@ -70,6 +75,7 @@ public:
     // 与 .states 三态同一元素，保证「可见 hover 态」与「回调」不脱节。
     SwitchBuilder& onHover(std::function<void(bool)> callback) { onHover_ = std::move(callback); return *this; }
 
+    /** @brief 把当前配置声明到 Ui；在本次 compose 中调用以生成组件节点。 */
     void build() {
         const float fontSize = fontSize_ > 0.0f ? fontSize_ : metrics_.typography.control;
         const float gap = gap_ > 0.0f ? gap_ : metrics_.spacing.control;
@@ -162,6 +168,8 @@ private:
 
     core::dsl::Ui& ui_;
     std::string id_;
+    std::string accessibleName_;
+    bool disabled_ = false;
     SwitchStyle style_;
     theme::ThemeMetricTokens metrics_;
     core::Transition transition_ = core::Transition::make(0.18f, core::Ease::OutCubic);
@@ -181,6 +189,7 @@ private:
     bool hasY_ = false;
 };
 
+/** @brief 创建开关构建器；受控状态通过 checked 或 bind 提供。 */
 inline SwitchBuilder toggleSwitch(core::dsl::Ui& ui, const std::string& id) {
     return SwitchBuilder(ui, id);
 }

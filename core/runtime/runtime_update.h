@@ -103,7 +103,8 @@ inline Rect Runtime::visualDirtyRectForElement(
         const auto instance = instances_.polygons.find(element.id);
         const LayoutRect frame = instance != instances_.polygons.end() ? instance->second.frame.value() : element.frame;
         const Transform transform = instance != instances_.polygons.end() ? instance->second.transform.value() : element.transform;
-        local = transformRect({frame.x, frame.y, frame.width, frame.height}, frame, transform);
+        const float stroke = instance != instances_.polygons.end() ? instance->second.strokeWidth : element.strokeWidth;
+        local = polygonVisualRect(frame, stroke, transform);
     } else if (element.kind == ElementKind::Text) {
         const auto instance = instances_.texts.find(element.id);
         const LayoutRect frame = instance != instances_.texts.end() ? instance->second.frame.value() : element.frame;
@@ -275,7 +276,8 @@ inline std::vector<runtime::ElementSnapshot> Runtime::collectElementStructure() 
             element.kind,
             element.zIndex,
             element.clip,
-            element.children.size()
+            element.children.size(),
+            element.stackingContext
         });
     });
     return result;
@@ -616,7 +618,11 @@ inline void Runtime::setSliderValue(const std::string& stateId, float value, boo
     }
 
     runtime::SliderStateInstance& instance = state->second;
-    const float next = std::clamp(value, 0.0f, 1.0f);
+    float next = std::clamp(value, 0.0f, 1.0f);
+    const Element* owner = ui_.find(stateId);
+    if (owner && owner->sliderStep > 0 && next > 0 && next < 1) {
+        next = std::clamp(std::round(next / owner->sliderStep) * owner->sliderStep, 0.0f, 1.0f);
+    }
     const bool changed = !closeEnough(next, instance.value);
     instance.dragging = dragging;
     if (!changed) {
@@ -626,7 +632,7 @@ inline void Runtime::setSliderValue(const std::string& stateId, float value, boo
     instance.value = next;
     addSliderDirtyRect(instance);
     paintRequested_ = true;
-    if (const Element* owner = ui_.find(stateId)) {
+    if (owner) {
         if (owner->onSliderValueChanged && !owner->disabled) {
             owner->onSliderValueChanged(instance.value);
         }
@@ -732,7 +738,8 @@ inline runtime::PaintBoundsInstance Runtime::updateElementTree(
         bounds.drawCost += childBounds.drawCost;
     }
 
-    if (bounds.hasSubtree && element.clip) {
+    if (bounds.hasSubtree && (element.clip ||
+        (element.kind == ElementKind::Text && element.overflow != core::overflow::Visible))) {
         Rect clipped{};
         const Rect clipFrame = applyRenderTransformToLogicalRect(
             {element.frame.x, element.frame.y, element.frame.width, element.frame.height},
@@ -800,7 +807,7 @@ inline void Runtime::updateRect(
 
     const bool interactive = element.interactive && !element.disabled;
     const bool stateColorsVisible = element.hasStateColors &&
-        (!closeEnough(element.color, element.hoverColor) || !closeEnough(element.color, element.pressedColor));
+        (!closeEnough(element.color, interactionHoverColor(element)) || !closeEnough(element.color, interactionPressedColor(element)));
     const float hoverSpeed = element.smoothStateColors ? 12.0f : 0.0f;
     const float pressSpeed = element.smoothStateColors ? 20.0f : 0.0f;
     const bool hoverChanged = instance.hoverBlend.update(interactive && stateColorsVisible && instance.interaction.hover ? 1.0f : 0.0f,
@@ -811,8 +818,8 @@ inline void Runtime::updateRect(
                                                          deltaSeconds);
     const float hover = instance.hoverBlend.value();
     const float press = instance.pressBlend.value();
-    const Color hoverColor = stateColorsVisible ? mixColor(element.color, element.hoverColor, hover) : element.color;
-    const Color currentColor = stateColorsVisible ? mixColor(hoverColor, element.pressedColor, press) : element.color;
+    const Color hoverColor = stateColorsVisible ? mixColor(element.color, interactionHoverColor(element), hover) : element.color;
+    const Color currentColor = stateColorsVisible ? mixColor(hoverColor, interactionPressedColor(element), press) : element.color;
     const bool gradientChanged = !sameGradient(instance.gradient, element.gradient);
     if (gradientChanged) {
         instance.gradient = element.gradient;
@@ -864,15 +871,13 @@ inline void Runtime::updatePolygon(
     runtime::PolygonInstance& instance = instances_.polygon(element.id);
     instance.interaction = instances_.interaction(element.id).state;
     const Rect beforeRect = applyRenderTransformToLogicalRect(
-        transformRect({instance.frame.value().x, instance.frame.value().y, instance.frame.value().width, instance.frame.value().height},
-                      instance.frame.value(),
-                      instance.transform.value()),
+        polygonVisualRect(instance.frame.value(), instance.strokeWidth, instance.transform.value()),
         dpiScale,
         inheritedTransform);
 
     const bool interactive = element.interactive && !element.disabled;
     const bool stateColorsVisible = element.hasStateColors &&
-        (!closeEnough(element.color, element.hoverColor) || !closeEnough(element.color, element.pressedColor));
+        (!closeEnough(element.color, interactionHoverColor(element)) || !closeEnough(element.color, interactionPressedColor(element)));
     const float hoverSpeed = element.smoothStateColors ? 12.0f : 0.0f;
     const float pressSpeed = element.smoothStateColors ? 20.0f : 0.0f;
     const bool hoverChanged = instance.hoverBlend.update(interactive && stateColorsVisible && instance.interaction.hover ? 1.0f : 0.0f,
@@ -883,14 +888,16 @@ inline void Runtime::updatePolygon(
                                                          deltaSeconds);
     const float hover = instance.hoverBlend.value();
     const float press = instance.pressBlend.value();
-    const Color hoverColor = stateColorsVisible ? mixColor(element.color, element.hoverColor, hover) : element.color;
-    const Color currentColor = stateColorsVisible ? mixColor(hoverColor, element.pressedColor, press) : element.color;
+    const Color hoverColor = stateColorsVisible ? mixColor(element.color, interactionHoverColor(element), hover) : element.color;
+    const Color currentColor = stateColorsVisible ? mixColor(hoverColor, interactionPressedColor(element), press) : element.color;
     const bool pointsChanged = !samePoints(instance.points, element.polygonPoints);
+    const bool strokeChanged = instance.strokeWidth != element.strokeWidth;
+    instance.strokeWidth = element.strokeWidth;
     if (pointsChanged) {
         instance.points = element.polygonPoints;
     }
 
-    bool changed = hoverChanged || pressChanged || pointsChanged;
+    bool changed = hoverChanged || pressChanged || pointsChanged || strokeChanged;
     changed = instance.frame.setTarget(element.frame, element.transition, !snapFrame && shouldAnimateFrame(element)) || changed;
     changed = instance.color.setTarget(currentColor, element.transition, shouldAnimate(element, AnimProperty::Color)) || changed;
     changed = instance.radius.setTarget(element.radius, element.transition, shouldAnimate(element, AnimProperty::Radius)) || changed;
@@ -905,9 +912,7 @@ inline void Runtime::updatePolygon(
 
     if (changed) {
         const Rect afterRect = applyRenderTransformToLogicalRect(
-            transformRect({instance.frame.value().x, instance.frame.value().y, instance.frame.value().width, instance.frame.value().height},
-                          instance.frame.value(),
-                          instance.transform.value()),
+            polygonVisualRect(instance.frame.value(), instance.strokeWidth, instance.transform.value()),
             dpiScale,
             inheritedTransform);
         addDirtyUnion(beforeRect, afterRect);
@@ -944,6 +949,8 @@ inline void Runtime::updateText(
         instance.maxWidth != element.maxWidth ||
         instance.wrap != element.wrap ||
         instance.overflow != element.overflow ||
+        instance.maxLines != element.maxLines ||
+        instance.overflow != element.overflow ||
         instance.horizontalAlign != element.horizontalAlign ||
         instance.verticalAlign != element.verticalAlign ||
         instance.lineHeight != element.lineHeight ||
@@ -959,6 +966,8 @@ inline void Runtime::updateText(
         instance.fontFamily = element.fontFamily;
         instance.fontSize = element.fontSize;
         instance.fontWeight = element.fontWeight;
+        instance.overflow = element.overflow;
+        instance.maxLines = element.maxLines;
         instance.maxWidth = element.maxWidth;
         instance.wrap = element.wrap;
         instance.overflow = element.overflow;

@@ -105,12 +105,17 @@ public:
                                   float fontSize,
                                   int fontWeight,
                                   float letterSpacing);
+    /** @brief 按样式测量文本宽高；换行、overflow 和 maxLines 使用共用排版规则。 */
     static Vec2 measureTextSize(const TextStyle& style);
     // 字体栈主 face 的像素档行度量（FreeType face metrics，按 fontSize 缩放）。
     // 字体缺失/加载失败返回全 0。DevDesk 终端 cell 行高来源（need241 度量改造）。
     static FontLineMetrics measureFontLineMetrics(const std::string& fontFamily,
                                                   float fontSize,
                                                   int fontWeight = 400);
+    // Changes when the default font configuration changes; metric caches may key on it.
+    /** @brief 取得默认字体配置版本，可用于应用测量缓存键。 */
+    static std::uint64_t fontConfigurationRevision();
+    /** @brief 指定全局默认文本与图标字体，更新字体配置版本并清除测量缓存。 */
     static void setDefaultFontFiles(const std::string& textFontFile, const std::string& iconFontFile);
     // 等宽族（monospace/Mono/Cascadia/SF Mono/Menlo/Monaco）解析覆盖入口：设定后
     // monospace 分支优先解析该文件；未设或文件缺失时落系统等宽解析。
@@ -137,7 +142,9 @@ public:
     // 无枚举能力的平台返回空 vector。
     static std::vector<std::string> systemFontFamilies();
 
+    /** @brief 准备字形 atlas 与顶点；在窗口的渲染上下文中调用。 */
     void prepare();
+    /** @brief 在当前窗口渲染上下文绘制；窗口宽高使用 framebuffer 像素。 */
     void render(int windowWidth, int windowHeight);
 
     /// 测试/诊断用：prepare() 之后的原始顶点缓冲。

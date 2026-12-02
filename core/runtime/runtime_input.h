@@ -5,6 +5,20 @@
 
 namespace core::dsl {
 
+inline void Runtime::dismissOutsidePress(const std::string& targetId) {
+    std::vector<std::function<void()>> callbacks;
+    const auto visit = [&](const auto& self, const Element& element) -> bool {
+        if (element.disabled || element.accessibleHidden || element.opacity <= 0) return false;
+        bool contains = element.id == targetId;
+        for (const auto& child : element.children) contains = self(self, *child) || contains;
+        if (!contains && element.onOutsidePress) callbacks.push_back(element.onOutsidePress);
+        return contains;
+    };
+    for (const auto& root : ui_.roots()) visit(visit, *root);
+    for (const auto& callback : callbacks) callback();
+    if (!callbacks.empty()) composeRequested_ = paintRequested_ = true;
+}
+
 inline std::string Runtime::capturedInteractionId() const {
     for (const auto& item : instances_.interactions) {
         if (item.second.state.active && ui_.find(item.first) && !isElementInDisabledTree(item.first)) {
@@ -35,7 +49,7 @@ inline bool Runtime::findElementDisabledState(
     const std::string& id,
     bool ancestorDisabled,
     bool& disabledTree) const {
-    const bool currentDisabledTree = ancestorDisabled || element.disabled;
+    const bool currentDisabledTree = ancestorDisabled || element.disabled || element.accessibleHidden || element.opacity <= 0;
     if (element.id == id) {
         disabledTree = currentDisabledTree;
         return true;
@@ -237,6 +251,15 @@ inline bool Runtime::hitTestFocusableElement(
     return false;
 }
 
+inline void Runtime::setFocusVisible(bool visible) {
+    if (focusVisible_ == visible) return;
+    focusVisible_ = visible;
+    ui_.setFocusVisible(visible);
+    // 输入方式切换时，即使焦点 ID 不变，也必须重建或移除焦点框。
+    composeRequested_ = true;
+    paintRequested_ = true;
+}
+
 inline void Runtime::setFocusedId(const std::string& id) {
     if (focusedId_ == id) {
         return;
@@ -261,7 +284,7 @@ inline void Runtime::setFocusedId(const std::string& id) {
     paintRequested_ = true;
 }
 
-inline void Runtime::updateScroll(const ScrollEvent& event, const std::string& targetId) {
+inline void Runtime::updateScroll(const ScrollEvent& event, const std::string& targetId, float dpiScale) {
     const Element* element = targetId.empty() ? nullptr : ui_.find(targetId);
     const std::string activeScrollStateId = element != nullptr && !element->disabled
         ? element->scrollStateId
@@ -274,7 +297,18 @@ inline void Runtime::updateScroll(const ScrollEvent& event, const std::string& t
 
     if (element != nullptr) {
         if (!element->scrollStateId.empty() && !element->disabled) {
-            applyRuntimeScroll(*element, -static_cast<float>(event.y) * scrollStepFor(*element));
+            if (event.pixelY != 0.0) {
+                auto state = instances_.scrollStates.find(element->scrollStateId);
+                if (state != instances_.scrollStates.end()) {
+                    state->second.velocity = 0.0f;
+                    setScrollOffset(element->scrollStateId,
+                                    state->second.offset - static_cast<float>(event.pixelY /
+                                                                              (dpiScale > 0.0f ? dpiScale : 1.0f)));
+                }
+            }
+            if (event.y != 0.0) {
+                applyRuntimeScroll(*element, -static_cast<float>(event.y) * scrollStepFor(*element));
+            }
             return;
         }
         if (element->onScroll && !element->disabled) {
@@ -282,6 +316,30 @@ inline void Runtime::updateScroll(const ScrollEvent& event, const std::string& t
             composeRequested_ = true;
             paintRequested_ = true;
         }
+    }
+}
+
+inline void Runtime::updateGesture(const GestureEvent& event, float dpiScale) {
+    PointerEvent position;
+    position.x = event.x;
+    position.y = event.y;
+    if (event.phase == GesturePhase::Begin) {
+        gestureTargetId_ = hitTest(position, dpiScale, [](const Element& element) {
+            // 透明交互遮罩同样阻挡手势，避免缩放、旋转穿透弹层。
+            return (element.interactive || static_cast<bool>(element.onGesture)) && !element.disabled;
+        });
+    }
+
+    const Element* element = gestureTargetId_.empty() ? nullptr : ui_.find(gestureTargetId_);
+    if (element != nullptr && element->onGesture &&
+        !isElementInDisabledTree(gestureTargetId_)) {
+        element->onGesture(event);
+        composeRequested_ = true;
+        paintRequested_ = true;
+    }
+
+    if (event.phase == GesturePhase::End || event.phase == GesturePhase::Cancel) {
+        gestureTargetId_.clear();
     }
 }
 
@@ -304,20 +362,129 @@ inline void Runtime::updateTextInput(const TextInputEvent& event) {
     }
 }
 
-inline void Runtime::updateKeyInput(const std::vector<KeyEvent>& events) {
-    const Element* focused = focusedId_.empty() ? nullptr : ui_.find(focusedId_);
-    if (focused != nullptr && (focused->disabled || isElementInDisabledTree(focusedId_))) {
-        setFocusedId({});
-        focused = nullptr;
+inline std::vector<std::string> Runtime::focusOrder() const {
+    std::vector<std::string> order;
+    const std::string scope = focusScopes_.empty() ? std::string{} : focusScopes_.back().first;
+    const auto visit = [&](const auto& self, const Element& element, bool inScope) -> void {
+        if (element.disabled || element.opacity <= 0.0f || element.accessibleHidden) return;
+        inScope = inScope || element.id == scope;
+        if (inScope && element.focusable && element.tabStop && element.frame.width > 0 && element.frame.height > 0)
+            order.push_back(element.id);
+        for (const auto& child : element.children) self(self, *child, inScope);
+    };
+    for (const auto& root : ui_.roots()) visit(visit, *root, scope.empty());
+    return order;
+}
+
+inline void Runtime::moveFocus(bool backwards) {
+    const auto order = focusOrder();
+    if (order.empty()) { setFocusedId({}); return; }
+    const auto it = std::find(order.begin(), order.end(), focusedId_);
+    const auto count = static_cast<std::ptrdiff_t>(order.size());
+    const auto index = it == order.end() ? (backwards ? count - 1 : 0)
+        : (std::distance(order.begin(), it) + (backwards ? count - 1 : 1)) % count;
+    setFocusedId(order[static_cast<std::size_t>(index)]);
+}
+
+inline void Runtime::synchronizeFocusScope() {
+    std::vector<std::string> active;
+    const auto visit = [&](const auto& self, const Element& element) -> void {
+        if (element.disabled || element.opacity <= 0 || element.accessibleHidden) return;
+        if (element.focusScope) active.push_back(element.id);
+        for (const Element* child : element.orderedChildren) self(self, *child);
+    };
+    for (const Element* root : ui_.orderedRoots()) visit(visit, *root);
+    const std::string top = active.empty() ? std::string{} : active.back();
+    while (!focusScopes_.empty() && focusScopes_.back().first != top &&
+           std::find(active.begin(), active.end(), focusScopes_.back().first) == active.end()) {
+        const auto* closingScope = ui_.find(focusScopes_.back().first);
+        const auto containsFocus = [&](const auto& self, const Element& element) -> bool {
+            if (element.id == focusedId_) return true;
+            for (const auto& child : element.children) if (self(self, *child)) return true;
+            return false;
+        };
+        // 外部按下可能已经转移了焦点；仅在旧焦点仍属于关闭范围或已失效时恢复。
+        const auto* focused = ui_.find(focusedId_);
+        const bool restoreFocus = !focused || !focused->focusable || isElementInDisabledTree(focusedId_) ||
+                                  (closingScope && containsFocus(containsFocus, *closingScope));
+        const auto restore = focusScopes_.back().second;
+        focusScopes_.pop_back();
+        if (restoreFocus) {
+            setFocusedId(ui_.find(restore) && !isElementInDisabledTree(restore) ? restore : std::string{});
+        }
     }
+    if (!top.empty() && (focusScopes_.empty() || focusScopes_.back().first != top)) {
+        focusScopes_.push_back({top, focusedId_});
+        setFocusedId({});
+        moveFocus(false);
+    }
+    const auto order = focusOrder();
+    if (!focusScopes_.empty() && std::find(order.begin(), order.end(), focusedId_) == order.end()) {
+        setFocusedId({});
+        moveFocus(false);
+    }
+}
+
+inline void Runtime::updateKeyInput(const std::vector<KeyEvent>& events) {
 
     for (const KeyEvent& key : events) {
+        if (key.isDown() && !key.modifiers.control && !key.modifiers.alt && !key.modifiers.super) {
+            switch (key.key) {
+            case InputKey::Tab:
+            case InputKey::Left: case InputKey::Right: case InputKey::Up: case InputKey::Down:
+            case InputKey::Home: case InputKey::End: case InputKey::PageUp: case InputKey::PageDown:
+            case InputKey::Enter: case InputKey::Space:
+                setFocusVisible(true);
+                break;
+            default:
+                break;
+            }
+        }
+        const Element* focused = focusedId_.empty() ? nullptr : ui_.find(focusedId_);
+        if (focused && isElementInDisabledTree(focusedId_)) { setFocusedId({}); focused = nullptr; }
         bool handled = false;
+        if (key.isDown() && key.key == InputKey::Tab && !key.modifiers.control && !key.modifiers.alt && !key.modifiers.super) {
+            moveFocus(key.modifiers.shift);
+            continue;
+        }
+        if (key.action == KeyAction::Press && key.key == InputKey::Escape && !focusScopes_.empty()) {
+            const Element* scope = ui_.find(focusScopes_.back().first);
+            if (scope && scope->onDismiss) {
+                auto dismiss = scope->onDismiss;
+                dismiss();
+                composeRequested_ = paintRequested_ = true;
+                continue;
+            }
+        }
         if (focused != nullptr && focused->onKeyEvent) {
             handled = focused->onKeyEvent(key);
             if (handled) {
                 composeRequested_ = true;
                 paintRequested_ = true;
+            }
+        }
+        if (!handled && focused && focused->onClick && key.action == KeyAction::Press &&
+            (key.key == InputKey::Enter || key.key == InputKey::Space) &&
+            !key.modifiers.control && !key.modifiers.alt && !key.modifiers.super) {
+            auto activate = focused->onClick;
+            activate();
+            handled = true;
+            composeRequested_ = paintRequested_ = true;
+        }
+        if (!handled && focused && !focused->focusGroup.empty() && key.isDown() &&
+            (key.key == InputKey::Left || key.key == InputKey::Right || key.key == InputKey::Up || key.key == InputKey::Down)) {
+            std::vector<std::string> group;
+            for (const auto& id : focusOrder()) {
+                if (ui_.find(id)->focusGroup == focused->focusGroup) group.push_back(id);
+            }
+            const auto it = std::find(group.begin(), group.end(), focusedId_);
+            if (it != group.end()) {
+                const bool backwards = key.key == InputKey::Left || key.key == InputKey::Up;
+                const auto index = (std::distance(group.begin(), it) + (backwards ? group.size() - 1 : 1)) % group.size();
+                setFocusedId(group[index]);
+                const auto activate = ui_.find(focusedId_)->onClick;
+                if (activate && ui_.find(focusedId_)->activateOnFocus) activate();
+                handled = true;
             }
         }
         if (!handled && keyEventHandler_) {
@@ -551,7 +718,8 @@ inline void Runtime::updateInteraction(
         paintRequested_ = true;
     }
 
-    if (enabled && instance.state.clicked && element.onClick) {
+    if (enabled && instance.state.clicked && element.onClick &&
+        !(event.touch && touchScrollMoved_)) {
         element.onClick();
         composeRequested_ = true;
         paintRequested_ = true;

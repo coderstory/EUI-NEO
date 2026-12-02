@@ -83,30 +83,51 @@ struct DslWindowRequest {
     DslWindowCompose compose;
 };
 
+/** @brief 借用应用窗口标题的 UTF-8 字符串。 */
 const char* windowTitle();
+/** @brief 查询是否把调试统计附加到窗口标题。 */
 bool showDebugStatsInTitle();
+/** @brief 取得标题统计的刷新间隔，单位为秒。 */
 double debugTitleUpdateInterval();
+/** @brief 查询是否启用调试叠层。 */
 bool showDebugOverlay();
+/** @brief 读取配置的帧率上限，0 表示不限帧。 */
 double frameRateLimit();
+/** @brief 读取初始客户区宽度。 */
 int initialWindowWidth();
+/** @brief 读取初始客户区高度。 */
 int initialWindowHeight();
+/** @brief 读取初始窗口横坐标。 */
 int initialWindowX();
+/** @brief 读取初始窗口纵坐标。 */
 int initialWindowY();
+/** @brief 查询是否显式设置了初始窗口位置。 */
 bool initialWindowPositionSet();
 /** @brief 窗口效果启动快照（DslAppConfig::windowEffect）。 */
 core::platform::WindowEffect windowEffect();
+/** @brief 读取原生窗口单位的最小宽度。 */
 int minimumWindowWidth();
+/** @brief 读取原生窗口单位的最小高度。 */
 int minimumWindowHeight();
+/** @brief 读取原生窗口单位的最大宽度。 */
 int maximumWindowWidth();
+/** @brief 读取原生窗口单位的最大高度。 */
 int maximumWindowHeight();
+/** @brief 查询配置是否允许调整窗口尺寸。 */
 bool windowResizable();
 /** @brief 主窗 show 时是否夺取前台焦点（need376；DslAppConfig::focusOnShow）。 */
 bool windowFocusOnShow();
+/** @brief 查询高 DPI 请求。 */
 bool windowHighDpi();
+/** @brief 查询系统窗口装饰请求。 */
 bool windowDecorated();
+/** @brief 查询透明 framebuffer 请求。 */
 bool windowTransparent();
+/** @brief 查询窗口置顶请求。 */
 bool windowAlwaysOnTop();
+/** @brief 查询启动最大化请求。 */
 bool windowMaximized();
+/** @brief 读取配置的额外 UI 缩放比例，不包含窗口 DPI 缩放。 */
 float uiScale();
 /**
  * @brief 当前主窗口内容缩放系数（U1 尺度契约第一版，纯增量 API）。
@@ -120,8 +141,11 @@ float uiScale();
  * 用 (event.space == PointerSpace::Logical) ? v : v / event.scale 求逻辑像素值。
  */
 float contentScale();
+/** @brief 查询是否请求启用系统托盘。 */
 bool trayEnabled();
+/** @brief 借用系统托盘的 UTF-8 提示标题。 */
 const char* trayTitle();
+/** @brief 借用托盘图标资源路径。 */
 const char* trayIconPath();
 /** @brief 自定义托盘菜单项（DslAppConfig::trayMenu 注册），可能为空。 */
 const std::vector<core::platform::TrayMenuItem>& trayMenuItems();
@@ -129,6 +153,7 @@ const std::vector<core::platform::TrayMenuItem>& trayMenuItems();
 bool trayKeepDefaultMenuItems();
 /** @brief 托盘菜单接管回调（DslAppConfig::onTrayMenu 注册），可能为空。 */
 const core::platform::TrayMenuRequestedHandler& trayMenuRequestedHandler();
+/** @brief 唤醒 UI 循环并请求重新组合与绘制；后台结果需要显示时调用。 */
 void requestUpdate();
 /**
  * @brief 请求退出应用：下一帧主循环退出（等同托盘 Exit，走同一清理路径）。
@@ -251,14 +276,23 @@ void closeMainWindow();
 bool mainWindowMaximized();
 // 主窗是否处于原生全屏（need:140：全屏态宿主让出标题条占位、内容铺满）。
 bool mainWindowFullscreen();
+/** @brief 在当前窗口上下文初始化所需资源；失败返回 false。 */
 bool initialize(eui::window::Handle window);
+/** @brief 按帧时间和窗口度量更新 Runtime；宽高为 framebuffer 像素，返回界面是否发生变化。 */
 bool update(eui::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale);
+/** @brief 按帧时间和窗口度量更新 Runtime；宽高为 framebuffer 像素，返回界面是否发生变化。 */
 bool update(eui::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested);
+/** @brief 按帧时间和窗口度量更新 Runtime；宽高为 framebuffer 像素，返回界面是否发生变化。 */
 bool update(eui::window::Handle window, float deltaSeconds, int windowWidth, int windowHeight, float dpiScale, float pointerScale, bool updateRequested, bool inputEnabled);
+/** @brief 查询是否仍存在需要后续帧推进的动画或动态内容。 */
 bool isAnimating();
+/** @brief 在当前窗口渲染上下文绘制；窗口宽高使用 framebuffer 像素。 */
 void render(int windowWidth, int windowHeight, float dpiScale);
+/** @brief 在窗口 GPU 上下文销毁前释放 Runtime 绘制资源。 */
 void releaseGraphicsResources();
+/** @brief 停止服务并释放所持资源；应在所属运行环境退出前调用。 */
 void shutdown();
+/** @brief 取出并清空排队的子窗口请求，由窗口入口执行创建。 */
 std::vector<DslWindowRequest> consumeWindowRequests();
 
 namespace detail {

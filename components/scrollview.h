@@ -1,5 +1,7 @@
 #pragma once
 
+#include "components/layout.h"
+
 #include "components/scroll.h"
 #include "core/dsl.h"
 #include "eui/signal.h"
@@ -13,13 +15,18 @@
 
 namespace components {
 
-class ScrollViewBuilder {
+/** @brief 按内容测量的滚动视图声明构建器；借用 Ui，build 将配置转换为本次界面节点。 */
+class ScrollViewBuilder : public ComponentLayout<ScrollViewBuilder> {
 public:
+    /** @brief 借用 Ui 并保存稳定 id；构建器不拥有 Ui，二者仅在当前组合阶段使用。 */
     ScrollViewBuilder(core::dsl::Ui& ui, std::string id)
         : ui_(ui), id_(std::move(id)) {}
 
+    /** @brief 指定相对父容器的横向逻辑坐标；流式布局仍由父容器定位。 */
     ScrollViewBuilder& x(float value) { x_ = value; hasX_ = true; return *this; }
+    /** @brief 指定相对父容器的纵向逻辑坐标；流式布局仍由父容器定位。 */
     ScrollViewBuilder& y(float value) { y_ = value; hasY_ = true; return *this; }
+    /** @brief 指定逻辑坐标；Stack 中覆盖自动对齐位置。 */
     ScrollViewBuilder& position(float xValue, float yValue) {
         x_ = xValue;
         y_ = yValue;
@@ -112,10 +119,11 @@ public:
         const std::function<void(float)> onChange = onChange_;
         const float scrollStep = step_ > 0.0f ? step_ : metrics_.spacing.overlay;
 
-        auto root = ui_.stack(id_)
+        auto root = layoutRoot(ui_.stack(id_))
             .size(width_, height_)
             .zIndex(zIndex_)
             .clip()
+            .composeOnScrollOffsetChange(composeOnScroll_)
             .scrollState(id_, currentOffset, maxOffset, scrollStep)
             .composeOnScrollOffsetChange(composeOnScrollOffsetChange_)
             .onScrollOffsetChanged(onChange);
@@ -228,6 +236,8 @@ private:
     float width_ = 320.0f;
     float height_ = 220.0f;
     float offset_ = 0.0f;
+    float contentHeight_ = -1.0f;
+    bool composeOnScroll_ = false;
     float gap_ = 0.0f;
     float step_ = 0.0f;
     std::function<float(float contentWidth, float viewportHeight)> contentHeightFn_;
@@ -242,6 +252,7 @@ private:
     int zIndex_ = 0;
 };
 
+/** @brief 创建按内容测量的滚动视图构建器；id 在页面作用域内需唯一且跨帧稳定。 */
 inline ScrollViewBuilder scrollView(core::dsl::Ui& ui, const std::string& id) {
     return ScrollViewBuilder(ui, id);
 }
