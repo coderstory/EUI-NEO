@@ -343,6 +343,23 @@ inline Rect imeCursorPixelRect(const Element& element, float dpiScale, const Tra
     return applyTransformMatrix(toPixelRect(logicalRect, dpiScale), transform);
 }
 
+// bug570（DevDesk）：把 IME 锚点矩形钳进窗口可视客户区 [0,viewportW]×[0,viewportH]。
+// 聚焦元素的光标滚出视口是合法态（长文档滚动中仍持焦），此时 frame+imeRect 的
+// 原始值可为负/越界；OS IMM 照单全收（CFS_POINT 是客户区坐标，无系统级钳制），
+// 候选窗会被画到应用窗体外。钳到最近可视边缘是唯一守卫，不可删。
+// 契约：viewportW/H 为客户区物理像素；宽高原样保留（ime_bridge 锚线 y+height
+// 需 ≤ 底边，故 y 上限取 viewportH - height，x 同理）；viewport 小于锚点尺寸时落 0。
+inline Rect clampImeRectToViewport(const Rect& rect, float viewportW, float viewportH) {
+    const float maxX = viewportW > rect.width ? viewportW - rect.width : 0.0f;
+    const float maxY = viewportH > rect.height ? viewportH - rect.height : 0.0f;
+    return Rect{
+        std::clamp(rect.x, 0.0f, maxX),
+        std::clamp(rect.y, 0.0f, maxY),
+        rect.width,
+        rect.height
+    };
+}
+
 inline Border scaleBorder(Border border, float dpiScale) {
     border.width = toPixels(border.width, dpiScale);
     return border;

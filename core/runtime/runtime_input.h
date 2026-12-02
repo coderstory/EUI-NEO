@@ -362,7 +362,14 @@ inline void Runtime::updateImeCursorRect(core::window::Handle window, float dpiS
         dpiScale,
         elementBounds,
         focusedElementRenderTransform_);
-    const Rect pixelRect = imeCursorPixelRect(*element, dpiScale, transform);
+    Rect pixelRect = imeCursorPixelRect(*element, dpiScale, transform);
+    // bug570（DevDesk）：光标滚出视口的聚焦元素（长文档滚动）会给出负/越界
+    // 客户区坐标，OS IMM 无系统级钳制 → 候选窗画到应用窗体外。进缓存/下发
+    // 前统一钳进本窗口可视区（logicalWidth_/Height_ 每帧 compose 维护，与
+    // pixelRect 同为 物理 = 逻辑×dpiScale）。
+    pixelRect = clampImeRectToViewport(pixelRect,
+                                       logicalWidth_ * dpiScale,
+                                       logicalHeight_ * dpiScale);
     if (imeCursorRectValid_ &&
         imeCursorWindow_ == window &&
         closeEnough(imeCursorRect_, pixelRect)) {
