@@ -2,49 +2,31 @@ name: release
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  EUI_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing release tag to rebuild for macOS only"
-        required: true
-        type: string
 
 permissions:
   contents: write
 
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      scheduled: ${{ steps.plan.outputs.scheduled }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag || github.ref }}
-      - name: prepare release draft
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python scripts/prepare_release.py
-
   build:
-    needs: prepare
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os":"macos-latest","platform":"macos","parallel":2}]' || '[{"os":"windows-2022","platform":"windows","parallel":4},{"os":"ubuntu-latest","platform":"linux","parallel":4},{"os":"macos-latest","platform":"macos","parallel":2}]') }}
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-latest
+            platform: linux
+          - os: macos-latest
+            platform: macos
     runs-on: ${{ matrix.os }}
 
     steps:
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag || github.ref }}
 
       - name: install linux deps
         if: matrix.platform == 'linux'
@@ -65,20 +47,20 @@ jobs:
       - name: configure windows
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DEUI_BUILD_TEST_FIXTURES=ON -DEUI_ENABLE_PLOT=ON
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DEUI_BUILD_TEST_FIXTURES=ON
 
       - name: configure linux
         if: matrix.platform == 'linux'
         shell: bash
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF -DGLFW_BUILD_X11=ON -DEUI_BUILD_TEST_FIXTURES=ON -DEUI_ENABLE_PLOT=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF -DGLFW_BUILD_X11=ON -DEUI_BUILD_TEST_FIXTURES=ON
 
       - name: configure macos
         if: matrix.platform == 'macos'
         shell: bash
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEUI_BUILD_TEST_FIXTURES=ON -DEUI_ENABLE_PLOT=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEUI_BUILD_TEST_FIXTURES=ON
 
       - name: build
-        run: cmake --build build --config Release --parallel ${{ matrix.parallel }}
+        run: cmake --build build --config Release --parallel
 
       - name: test unit suite
         run: ctest --test-dir build -C Release -L unit --output-on-failure
@@ -98,13 +80,21 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $label = $env:EUI_RELEASE_TAG
+          $label = "${{ github.ref_name }}"
           $label = $label -replace '[^A-Za-z0-9._-]', '-'
           $arch = "${{ runner.arch }}".ToLowerInvariant()
           $out = "dist/EUI-NEO-$label-windows-$arch-runtime.zip"
           $binDir = "build/Release"
-          $runtimeApps = Get-Content build/eui-runtime-apps.txt |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          $runtimeApps = @(
+            Get-ChildItem examples -Filter *.cpp -File |
+              Where-Object { $_.BaseName -ne 'ffmpeg_video_player' } |
+              ForEach-Object { $_.BaseName }
+            Get-ChildItem apps -Filter *.cpp -File |
+              ForEach-Object { $_.BaseName }
+            Get-ChildItem apps -Directory |
+              Where-Object { Test-Path (Join-Path $_.FullName 'app.cpp') } |
+              ForEach-Object { $_.Name }
+          ) | Sort-Object -Unique
 
           $items = @()
           $missing = @()
@@ -127,7 +117,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $label = $env:EUI_RELEASE_TAG
+          $label = "${{ github.ref_name }}"
           $label = $label -replace '[^A-Za-z0-9._-]', '-'
           $arch = "${{ runner.arch }}".ToLowerInvariant()
           $out = "dist/EUI-NEO-$label-windows-$arch-sdk.zip"
@@ -138,16 +128,23 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          label="$(printf '%s' "${EUI_RELEASE_TAG}" | tr -cs 'A-Za-z0-9._-' '-')"
+          label="$(printf '%s' "${GITHUB_REF_NAME}" | tr -cs 'A-Za-z0-9._-' '-')"
           arch="$(printf '%s' "${RUNNER_ARCH:-X64}" | tr '[:upper:]' '[:lower:]')"
           out="dist/EUI-NEO-${label}-${{ matrix.platform }}-${arch}-runtime.tar.gz"
 
           files=()
+          shopt -s nullglob
           runtime_apps=()
           missing=()
-          while IFS= read -r app; do
-            [ -n "$app" ] && runtime_apps+=("$app")
-          done < build/eui-runtime-apps.txt
+          for src in examples/*.cpp apps/*.cpp; do
+            [ -f "$src" ] || continue
+            [ "$(basename "$src" .cpp)" = "ffmpeg_video_player" ] && continue
+            runtime_apps+=("$(basename "$src" .cpp)")
+          done
+          for src in apps/*/app.cpp; do
+            [ -f "$src" ] || continue
+            runtime_apps+=("$(basename "$(dirname "$src")")")
+          done
           for app in "${runtime_apps[@]}"; do
             if [ -x "build/$app" ]; then
               files+=("build/$app")
@@ -176,7 +173,7 @@ jobs:
         if: matrix.platform == 'linux' || matrix.platform == 'macos'
         shell: bash
         run: |
-          label="$(printf '%s' "${EUI_RELEASE_TAG}" | tr -cs 'A-Za-z0-9._-' '-')"
+          label="$(printf '%s' "${GITHUB_REF_NAME}" | tr -cs 'A-Za-z0-9._-' '-')"
           arch="$(printf '%s' "${RUNNER_ARCH:-X64}" | tr '[:upper:]' '[:lower:]')"
           out="dist/EUI-NEO-${label}-${{ matrix.platform }}-${arch}-sdk.tar.gz"
           tar -czf "$out" -C package-sdk .
@@ -194,33 +191,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:EUI_RELEASE_TAG
+          $tag = "${{ github.ref_name }}"
           gh release view $tag | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Release draft was not prepared: $tag" }
+          if ($LASTEXITCODE -ne 0) {
+            $notes = "docs/releases/$tag.md"
+            if (Test-Path $notes) {
+              gh release create $tag --title "EUI-NEO $tag" --notes-file $notes
+            } else {
+              gh release create $tag --title "EUI-NEO $tag" --notes ""
+            }
+            if ($LASTEXITCODE -ne 0) {
+              gh release view $tag | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create or find release $tag." }
+            }
+          }
           Get-ChildItem dist -Filter *.zip -File | ForEach-Object {
             gh release upload $tag $_.FullName --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Failed to upload $($_.Name)" }
           }
 
       - name: upload unix release asset
-        if: (matrix.platform == 'linux' || matrix.platform == 'macos') && (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
+        if: (matrix.platform == 'linux' || matrix.platform == 'macos') && startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="${EUI_RELEASE_TAG}"
-          gh release view "$tag" >/dev/null
+          tag="${GITHUB_REF_NAME}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            if [ -f "docs/releases/$tag.md" ]; then
+              gh release create "$tag" --title "EUI-NEO $tag" --notes-file "docs/releases/$tag.md" || gh release view "$tag" >/dev/null
+            else
+              gh release create "$tag" --title "EUI-NEO $tag" --notes "" || gh release view "$tag" >/dev/null
+            fi
+          fi
           find dist -maxdepth 1 -type f -name '*.tar.gz' -print0 | while IFS= read -r -d '' asset; do
             gh release upload "$tag" "$asset" --clobber
           done
-
-  publish:
-    needs: [prepare, build]
-    if: github.event_name == 'push' && needs.prepare.outputs.scheduled != 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: publish completed release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release edit "$EUI_RELEASE_TAG" --draft=false --latest
