@@ -19,6 +19,11 @@ inline void Runtime::compose(const std::string& pageId, float logicalWidth, floa
 
 template <typename ComposeFn>
 inline void Runtime::compose(const std::string& pageId, float logicalWidth, float logicalHeight, float contentScale, ComposeFn&& composeFn) {
+    // 上游 2029926 焦点补组合契约的一半：标志只在「组合期内焦点又变」时置真、
+    // 驱动一次补组合；必须每次组合开始清零。缺本行时焦点变过一次后标志永真 →
+    // 每帧置组合请求（旁路 setScrollOffset 的位移步长节流）+ isAnimating 永真
+    // （帧循环永不休眠）。合并 ddfa2da 搬机制时曾漏掉本行（DevDesk bug#587）。
+    focusComposePending_ = false;
     // 审计 [38] 性能：previousStructure 仅作本帧比较基线，elementStructure_ 随后被
     // collectElementStructure() 无条件重新赋值——move 拿走旧值即可，省去整棵元素结构
     // （含每个元素 id 字符串）的深拷贝；语义不变。
