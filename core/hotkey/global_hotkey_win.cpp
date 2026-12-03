@@ -29,6 +29,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>  // std::atexit（泵线程退出兜底停泵，见 ensurePumpThread）
 #include <deque>
 #include <future>
 #include <map>
@@ -73,6 +74,7 @@ std::vector<HotKey> g_triggeredPlaceholder;
 std::thread g_pumpThread;
 bool g_pumpRunning = false;
 bool g_pumpReady = false;
+bool g_pumpExitStopArmed = false;  // 退出兜底 atexit 只注册一次（见 ensurePumpThread）
 DWORD g_pumpThreadId = 0;  // 泵线程 Win 线程 id（任务消息投递目标）
 std::mutex g_pumpLifeMutex;
 std::condition_variable g_pumpCv;
@@ -187,10 +189,21 @@ bool pumpsEnabledAndReady() {
 }
 
 // 确保泵线程在跑（首个任务前启动；等待队列就绪后才可 post 任务消息）。
+void stopPumpThread();  // 定义在下方；atexit 退出兜底在此引用需前置声明
+
 bool ensurePumpThread() {
     std::unique_lock<std::mutex> lock(g_pumpLifeMutex);
     if (g_pumpRunning) {
         return g_pumpReady;
+    }
+    // 退出兜底（DevDesk 139 根治）：atexit 与静态析构共用同一 LIFO 栈——本注册晚于
+    // g_pumpThread（命名空间静态，main 前登记）的析构入栈，退出时必先于其析构执行；
+    // 届时泵已停（join 或卡死 500ms 兜底 detach，皆非 joinable），线程对象析构不再
+    // 触发 std::terminate。运行期停泵仍归 maybeStopPumpAfterUnregister，本钩子只兜
+    // 「退出时仍活着」的泵。arm 与注册在 g_pumpLifeMutex 内完成，幂等。
+    if (!g_pumpExitStopArmed) {
+        g_pumpExitStopArmed = true;
+        std::atexit(&stopPumpThread);
     }
     g_pumpThreadId = 0;
     g_pumpReady = false;
