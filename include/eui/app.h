@@ -15,6 +15,12 @@ namespace app {
 
 using DslWindowCompose = std::function<void(eui::Ui&, const eui::Screen&)>;
 
+/** @brief 窗口激活来源：区分「外部激活」与「窗内指针点击激活」。 */
+enum class WindowActivationSource {
+    External,     /**< 非窗内指针点击（Dock / Alt+Tab / 程序抢焦点等）。 */
+    PointerPress  /**< 窗口内鼠标按下引起的激活。 */
+};
+
 struct DslWindowRequest {
     std::string title = "Window";
     std::string pageId = "window";
@@ -182,6 +188,26 @@ void setQuitGuard(std::function<bool()> guard);
  * 用于自定义托盘菜单的「显示主窗口」项等没有主窗口句柄的场景。
  */
 void requestShow();
+
+/**
+ * @brief 显示/还原请求接管（宿主自行处理「显示主窗口」）：true = 宿主已处理，
+ * 跳过默认恢复路径。
+ *
+ * 覆盖托盘 Show、macOS Dock reopen、app::requestShow 三路（都收敛到主循环的
+ * showMainWindow）。未设 handler = 行为与不设时逐字节一致。handler 在主线程、
+ * 主循环消费显示请求的位置同步调用，须快速返回。
+ */
+void setMainWindowRestoreHandler(std::function<bool()> handler);
+/**
+ * @brief 注册主窗焦点变化回调（主窗激活/失焦；子窗走 DslWindowConfig）。
+ *
+ * 与子窗的 onWindowFocusChanged 同语义，但额外给出激活来源：source 只在
+ * focused=true 时有意义，PointerPress = 窗内鼠标按下引起的激活，External =
+ * 其它一切激活（Dock / Alt+Tab / 程序抢焦点）。未设 handler = 行为不变。
+ * 回调在平台焦点事件当拍同步触发（主线程），须快速返回；不得在回调内销毁窗口。
+ */
+void setMainWindowFocusChangedHandler(
+    std::function<void(core::window::Handle, bool focused, WindowActivationSource source)> handler);
 
 /**
  * @brief 请求隐藏主窗口到托盘（need556 全局热键 F2 显隐孪生）：主循环下一帧

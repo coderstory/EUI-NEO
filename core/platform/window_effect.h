@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 
 namespace core::platform {
 
@@ -152,6 +153,27 @@ void setCustomTitlebarSkin(void* nativeWindowHandle, const CustomTitlebarSkin& s
 //（启动首帧无红绿灯闪现）。幂等、仅 macOS 实装，其他平台无操作；仅主窗调用
 //（macOS 子窗不套自绘壳，保留系统标题栏——开放 6a/6b 留 PM 拍板）。
 void installCustomWindowChrome(void* nativeWindowHandle);
+
+// 自绘壳覆盖层的「整窗面」模式 + 指针状态回调（与 installCustomWindowChrome
+// 配套，仅 macOS 实装，其他平台无操作）。
+//
+// 默认（fullWindow=false）覆盖层是顶部标题条带（40pt），条带外事件透给 GL 内容
+// 视图。切到 fullWindow=true 后覆盖层撑满整窗、关钮区隐藏，整窗成为统一的
+// 拖拽/双击/按下面——供宿主把窗口缩成很小、只剩这幅面时仍可拖动与双击。
+// reapply（resize/全屏/key 变化等重挂）按当前模式位重摆，不会被重置回 40pt。
+//
+// 回调均主线程触发，须快速返回；坐标为客户区逻辑点（原点左上下，与 DSL 一致）。
+// 空回调 = 该事件不通知。关闭模式（fullWindow=false）时覆盖层回到默认条带
+// 行为，三回调不再触发——即既有行为逐字节不变。
+struct CustomChromeSurfaceCallbacks {
+    std::function<void(double x, double y)> onHover;        // 指针在本面上移动
+    std::function<void()> onPress;                          // 左键在本面上按下
+    std::function<void()> onDoubleClick;                    // 左键双击本面
+};
+// 设置/清除整窗面模式与回调（幂等；harness 未装覆盖层时无操作）。清除时
+//（fullWindow=false）既有条带行为原样恢复。
+void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,
+                                  CustomChromeSurfaceCallbacks callbacks);
 
 // WindowEffect → DWM_SYSTEMBACKDROP_TYPE 值（纯函数，单测/实现共用）。
 // spike 结论（2026-09-22）：DWMSBT_AUTO(0) 不可靠（只画默认标题栏后面、可能

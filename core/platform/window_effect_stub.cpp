@@ -13,4 +13,6 @@ bool applyWindowEffect(void*, WindowEffect) {
     return false;
 }
 
+void setCustomWindowChromeSurface(void*, bool, CustomChromeSurfaceCallbacks) {}
+
 } // namespace core::platform

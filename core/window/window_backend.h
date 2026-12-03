@@ -54,6 +54,15 @@ void getWindowPos(Handle window, int& x, int& y);
 // 同 createWindow 的 request.width/height 口径）。styled 菜单组头折叠/
 // 展开时按实际行数即时回收/补高窗高（此前窗口尺寸创建期定死）。
 void setWindowSize(Handle window, int width, int height);
+// 运行时改客户区尺寸上下限（物理像素；0 = 不限制）。Windows 侧 WM_GETMINMAXINFO
+// 会按当前下限钳制一切改尺寸——先缩后放的过渡必须先降下限再发第一帧。
+void setWindowSizeLimits(Handle window, int minWidth, int minHeight, int maxWidth, int maxHeight);
+// 一次调用改窗口屏幕位置与客户区尺寸（x/y 屏幕坐标、翘上原点=GLFW 语义）。
+// mac setFrame:display:NO（豁免 contentMinSize）；win SetWindowPos(NOACTIVATE|
+// NOZORDER)；其余平台退化为 setWindowPos + setWindowSize。
+void setWindowRect(Handle window, int x, int y, int width, int height);
+// 本次成为 key 窗口是否由「窗内鼠标按下」引起（焦点回调当拍调用；无法判定=false）。
+bool windowActivatedByPointerPress(Handle window);
 // 请求关闭窗口（子窗口：主循环下一帧走正常 prune/destroy 路径；
 // 主窗口：等同用户点关闭按钮——托盘模式下走隐藏到托盘语义）
 void requestWindowClose(Handle window);
@@ -190,11 +199,23 @@ void setWindowCaptionHitTestHandler(Handle window, CaptionHitTestHandler handler
 using LiveRenderHandler = std::function<void()>;
 void setWindowLiveRenderHandler(Handle window, LiveRenderHandler handler);
 
+// 最小化请求裁决（自绘壳窗口过程）：用户在系统层面发起最小化时（任务栏/系统
+// 菜单/窗口钮，均落 WM_SYSCOMMAND 的 SC_MINIMIZE）先问它——true = 吞掉本次
+// 最小化。未设 handler = 行为逐字节不变。须在 setWindowCaptionHitTestHandler
+// 之后注册；空函数 = 注销。非 Windows 平台无操作。
+using MinimizeRequestHandler = std::function<bool()>;
+void setWindowMinimizeRequestHandler(Handle window, MinimizeRequestHandler handler);
+
 // macOS 自绘窗口壳（need:140 路线 B）：隐藏原生红绿灯 + NSView 覆盖层自绘钮/
 // 拖拽/双击 + 重挂钩子；色值经 setCustomTitlebarSkin 注入（宿主主题 token）。
 // 仅 macOS 实装，其余平台无操作；install 须在窗口 show 之前调用（首帧无闪现）。
 // 详见 core/platform/window_effect.h 同名契约区。
 void installCustomWindowChrome(Handle window);
 void setCustomTitlebarSkin(Handle window, const core::platform::CustomTitlebarSkin& skin);
+// 自绘壳覆盖层「整窗面」模式 + 指针状态回调（仅在 macOS 自绘壳上实装；须先
+// installCustomWindowChrome）。fullWindow=true 时覆盖层撑满整窗、钮区隐藏，
+// reapply 按模式位重摆不回落 40pt；回调仅该模式触发。非 macOS / 未装壳为无操作。
+void setCustomWindowChromeSurface(Handle window, bool fullWindow,
+                                  core::platform::CustomChromeSurfaceCallbacks callbacks);
 
 } // namespace core::window

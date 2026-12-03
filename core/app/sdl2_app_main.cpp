@@ -490,6 +490,10 @@ void restoreFromTray(SDL_Window* window, WindowState& state) {
 // 应用隐藏态先解除隐藏，Dock 点击才能真正把应用带回前台（SDL 的
 // show/raise 不解除应用隐藏）；其余平台空操作。
 void showMainWindow(SDL_Window* window, WindowState& state) {
+    // 显示/还原请求接管（与 GLFW 后端同语义）：宿主已处理 = 跳过默认路径
+    if (app::detail::shouldSkipMainWindowRestore()) {
+        return;
+    }
     core::platform::activateApp();
     if (state.hiddenToTray) {
         restoreFromTray(window, state);

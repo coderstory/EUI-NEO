@@ -232,6 +232,12 @@ void restoreWindowFromTray(GLFWwindow* window, WindowState& windowState) {
 // activateApp 仅 macOS 有实效：Cmd+H 应用隐藏态先解除隐藏，Dock 点击才能
 // 真正把应用带回前台（GLFW 的 show/focus 不解除应用隐藏）；其余平台空操作。
 void showMainWindow(GLFWwindow* window, WindowState& windowState) {
+    // 显示/还原请求接管（app::setMainWindowRestoreHandler）：宿主已处理 = 跳过
+    // 默认恢复路径（托盘 Show / Dock reopen / requestShow 三路都经这里）。
+    // 未设 handler 时 shouldSkipMainWindowRestore 恒 false，走下方原逻辑。
+    if (app::detail::shouldSkipMainWindowRestore()) {
+        return;
+    }
     core::platform::activateApp();
     if (windowState.hiddenToTray) {
         restoreWindowFromTray(window, windowState);
@@ -281,6 +287,18 @@ void installWindowCallbacks(GLFWwindow* window, WindowState& windowState) {
         // shouldClose），真销毁仍由主循环 prune 统一做。
         if (state->windowFocusChangedHandler) {
             state->windowFocusChangedHandler(currentWindow, focused == GLFW_TRUE);
+        }
+        // 主窗激活转发（app::setMainWindowFocusChangedHandler）：子窗走上面的
+        // windowFocusChangedHandler，主窗此前恒空。主窗额外带激活来源——平台层
+        // 当拍判定「窗内指针按下（PointerPress）vs 外部激活（External）」。
+        if (currentWindow == app::detail::mainWindowHandleSlot()) {
+            const auto& mainFocus = app::mainWindowFocusHandlerSlot();
+            if (mainFocus) {
+                mainFocus(currentWindow, focused == GLFW_TRUE,
+                          core::window::windowActivatedByPointerPress(currentWindow)
+                              ? app::WindowActivationSource::PointerPress
+                              : app::WindowActivationSource::External);
+            }
         }
         if (focused && state->modalChildWindow != nullptr && !glfwWindowShouldClose(state->modalChildWindow)) {
             glfwFocusWindow(state->modalChildWindow);

@@ -381,6 +381,39 @@ bool shouldProceedExit() {
 }
 }
 
+// 显示/还原请求接管槽（app.h setMainWindowRestoreHandler）：showMainWindow 顶部
+// 先问它——返回 true = 宿主已处理，跳过默认恢复路径。空槽 = 默认行为不变。
+inline std::function<bool()>& restoreHandlerSlot() {
+    static std::function<bool()> handler;
+    return handler;
+}
+
+void setMainWindowRestoreHandler(std::function<bool()> handler) {
+    restoreHandlerSlot() = std::move(handler);
+}
+
+// 主窗焦点回调槽（app.h setMainWindowFocusChangedHandler）：平台焦点回调当拍
+// 同步调用，带激活来源。空槽 = 主窗不转发（默认行为不变）。
+inline std::function<void(core::window::Handle, bool, WindowActivationSource)>&
+mainWindowFocusHandlerSlot() {
+    static std::function<void(core::window::Handle, bool, WindowActivationSource)> handler;
+    return handler;
+}
+
+void setMainWindowFocusChangedHandler(
+    std::function<void(core::window::Handle, bool, WindowActivationSource)> handler) {
+    mainWindowFocusHandlerSlot() = std::move(handler);
+}
+
+namespace detail {
+// 消费显示请求前的接管点：未设 handler 或返回 false = 走默认；返回 true =
+// 宿主已处理，调用方跳过 showMainWindow。
+bool shouldSkipMainWindowRestore() {
+    const std::function<bool()>& handler = restoreHandlerSlot();
+    return handler && handler();
+}
+}
+
 // requestShow 的显示请求（主循环每帧经 detail::consumeShowRequest 取走）。
 // 与托盘 Show（tray bridge 的 consumeTrayShowRequested）不同：这是应用级
 // API，任意窗口回调（子窗口菜单等）没有主窗口句柄也能请求显示/还原主窗。

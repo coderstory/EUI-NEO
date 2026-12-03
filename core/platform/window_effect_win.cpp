@@ -243,4 +243,8 @@ bool applyWindowEffect(void* nativeWindowHandle, WindowEffect effect) {
     return true;
 }
 
+void setCustomWindowChromeSurface(void*, bool, CustomChromeSurfaceCallbacks) {
+    // Windows 无 NSView 覆盖层（自绘壳走 WM_NCHITTEST，整窗面由宿主 hit-test 自理）
+}
+
 } // namespace core::platform
