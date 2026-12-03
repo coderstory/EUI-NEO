@@ -303,13 +303,55 @@ void euiChromeReapply(NSWindow* nsWindow);
 @end
 
 @interface EUIWindowChromeOverlayView : NSView
+// 整窗面模式的指针状态回调（宿主经 setCustomWindowChromeSurface 注入；仅
+// fullWindow 模式下触发）。存 std::function 需 C++ 成员——本视图是 ObjC++ 类。
+- (void)setSurfaceCallbacks:(const core::platform::CustomChromeSurfaceCallbacks&)callbacks;
+- (void)setSurfaceMode:(BOOL)fullWindow;
+- (BOOL)isSurfaceMode;
 @end
 
-@implementation EUIWindowChromeOverlayView
+@implementation EUIWindowChromeOverlayView {
+    // 整窗面模式：true = 撑满整窗 + 隐藏钮区 + 指针状态回调；false = 默认 40pt
+    // 条带（既有行为）。mode 位在 reapply 里被读，防止 resize 把整窗面重置回条带。
+    BOOL _surfaceMode;
+    core::platform::CustomChromeSurfaceCallbacks _surfaceCallbacks;
+    NSTrackingArea* _surfaceTracking;
+}
 
 - (BOOL)isFlipped {
     return YES;
 }
+
+- (void)setSurfaceMode:(BOOL)fullWindow {
+    _surfaceMode = fullWindow;
+    if (self.window != nil) {
+        euiChromeReapply(self.window);
+    }
+}
+
+- (BOOL)isSurfaceMode {
+    return _surfaceMode;
+}
+
+- (void)setSurfaceCallbacks:(const core::platform::CustomChromeSurfaceCallbacks&)callbacks {
+    _surfaceCallbacks = callbacks;
+}
+
+// hover 取 mouseMoved：非 key 窗也要收，故用 ActiveAlways 的 tracking area。每次
+// bounds 变化重装（AppKit 在 resize 时调本方法），条带态与整窗态都能覆盖。
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_surfaceTracking != nil) {
+        [self removeTrackingArea:_surfaceTracking];
+    }
+    _surfaceTracking = [[NSTrackingArea alloc]
+        initWithRect:self.bounds
+             options:NSTrackingMouseMoved | NSTrackingActiveAlways
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:_surfaceTracking];
+}
+
 
 // 条带其余区域归本层（拖拽/双击），**条带之外必须透给 GL 视图**。
 // P0 回归教训（2026-11-06 老板实测「整个窗体双击都全屏 / 点击全无反应」）：
@@ -328,9 +370,31 @@ void euiChromeReapply(NSWindow* nsWindow);
     return hit != nil ? hit : self;   // 条带内空白区归本层（拖拽/双击）
 }
 
+- (void)mouseMoved:(NSEvent*)event {
+    if (_surfaceMode && _surfaceCallbacks.onHover) {
+        // 客户区逻辑点，原点左上（isFlipped=YES 已翻转），与 DSL 一致
+        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+        _surfaceCallbacks.onHover(p.x, p.y);
+    }
+}
+
 - (void)mouseDown:(NSEvent*)event {
     NSWindow* win = self.window;
     if (win == nil) {
+        return;
+    }
+    // 整窗面模式：宿主接管按下/双击（先通知，再按双击次数分发拖拽——拖拽仍
+    // 交给系统原生，语义与条带态一致，且保证整面可拖）。
+    if (_surfaceMode) {
+        if (_surfaceCallbacks.onPress) {
+            _surfaceCallbacks.onPress();
+        }
+        if (event.clickCount >= 2) {
+            if (_surfaceCallbacks.onDoubleClick) {
+                _surfaceCallbacks.onDoubleClick();
+            }
+        }
+        [win performWindowDragWithEvent:event];
         return;
     }
     if (event.clickCount >= 2) {
@@ -351,6 +415,8 @@ void euiChromeReapply(NSWindow* nsWindow);
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    // 本类带 C++ 成员（_surfaceCallbacks 等），非 ARC 编译下必须显式回父类
+    [super dealloc];
 }
 
 @end
@@ -381,9 +447,24 @@ void euiChromeReapply(NSWindow* nsWindow) {
     }
     if (!fullscreen) {
         NSRect bounds = [nsWindow contentView].bounds;
-        NSRect frame = overlay.frame;
-        frame.size.width = bounds.size.width;
-        frame.origin.y = bounds.size.height - kChromeBarHeight;
+        // 整窗面模式（宿主经 setCustomWindowChromeSurface 置位）优先于默认条带：
+        // 撑满整窗、隐藏三钮热区，reapply 每轮都按模式位重摆（否则 resize 会把
+        // 整窗面重置回 40pt 条带）。
+        const BOOL surfaceMode = [overlay isSurfaceMode];
+        NSRect frame;
+        if (surfaceMode) {
+            frame = bounds;
+            for (NSView* child in overlay.subviews) {
+                child.hidden = YES;
+            }
+        } else {
+            frame = overlay.frame;
+            frame.size.width = bounds.size.width;
+            frame.origin.y = bounds.size.height - kChromeBarHeight;
+            for (NSView* child in overlay.subviews) {
+                child.hidden = NO;
+            }
+        }
         if (!NSEqualRects(frame, overlay.frame)) {
             overlay.frame = frame;
         }
@@ -999,6 +1080,23 @@ void setCustomTitlebarSkin(void* nativeWindowHandle, const CustomTitlebarSkin& s
             [child setNeedsDisplay:YES];
         }
     }
+}
+
+void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,
+                                  CustomChromeSurfaceCallbacks callbacks) {
+    NSWindow* nsWindow = (__bridge NSWindow*)nativeWindowHandle;
+    if (nsWindow == nil) {
+        return;
+    }
+    EUIWindowChromeOverlayView* overlay = objc_getAssociatedObject(
+        nsWindow, kCustomChromeOverlayKey);
+    if (overlay == nil) {
+        return;  // 未装自绘壳：无覆盖层可设，静默无操作
+    }
+    [overlay setSurfaceCallbacks:callbacks];
+    // setSurfaceMode 内部调 reapply → 按模式位重摆（整窗 / 条带），模式位存
+    // 视图成员，reapply 每轮读它，resize 不会把整窗面重置回 40pt。
+    [overlay setSurfaceMode:(fullWindow ? YES : NO)];
 }
 
 void installCustomWindowChrome(void* nativeWindowHandle) {
