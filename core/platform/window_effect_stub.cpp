@@ -15,4 +15,8 @@ bool applyWindowEffect(void*, WindowEffect) {
 
 void setCustomWindowChromeSurface(void*, bool, CustomChromeSurfaceCallbacks) {}
 
+bool setNativeWindowRect(void*, int, int, int, int) { return false; }
+
+bool nativeWindowActivatedByPointerPress(void*) { return false; }
+
 } // namespace core::platform

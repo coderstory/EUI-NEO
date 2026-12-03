@@ -54,8 +54,9 @@ void getWindowPos(Handle window, int& x, int& y);
 // 同 createWindow 的 request.width/height 口径）。styled 菜单组头折叠/
 // 展开时按实际行数即时回收/补高窗高（此前窗口尺寸创建期定死）。
 void setWindowSize(Handle window, int width, int height);
-// 运行时改客户区尺寸上下限（物理像素；0 = 不限制）。Windows 侧 WM_GETMINMAXINFO
-// 会按当前下限钳制一切改尺寸——先缩后放的过渡必须先降下限再发第一帧。
+// 运行时改客户区尺寸上下限（0 = 不限制）。单位随平台口径：Windows 物理像素
+//（WM_GETMINMAXINFO 会按当前下限钳制一切改尺寸——先缩后放的过渡必须先降下限
+// 再发第一帧）；macOS 内容点（glfwSetWindowSizeLimits 直透，无 DPI 换算）。
 void setWindowSizeLimits(Handle window, int minWidth, int minHeight, int maxWidth, int maxHeight);
 // 一次调用改窗口屏幕位置与客户区尺寸（x/y 屏幕坐标、翘上原点=GLFW 语义）。
 // mac setFrame:display:NO（豁免 contentMinSize）；win SetWindowPos(NOACTIVATE|
@@ -205,6 +206,13 @@ void setWindowLiveRenderHandler(Handle window, LiveRenderHandler handler);
 // 之后注册；空函数 = 注销。非 Windows 平台无操作。
 using MinimizeRequestHandler = std::function<bool()>;
 void setWindowMinimizeRequestHandler(Handle window, MinimizeRequestHandler handler);
+
+// 标题区双击裁决（自绘壳窗口过程）：标题条带内双击默认最大化/还原，宿主可
+// 接管改判（例如把极小窗的整窗双击改判成自己的动作）。返回 true = 已接管，
+// 框架不执行默认最大化/还原。未设 handler = 行为逐字节不变。须在
+// setWindowCaptionHitTestHandler 之后注册；空函数 = 注销。非 Windows 平台无操作。
+using CaptionDoubleClickHandler = std::function<bool()>;
+void setWindowCaptionDoubleClickHandler(Handle window, CaptionDoubleClickHandler handler);
 
 // macOS 自绘窗口壳（need:140 路线 B）：隐藏原生红绿灯 + NSView 覆盖层自绘钮/
 // 拖拽/双击 + 重挂钩子；色值经 setCustomTitlebarSkin 注入（宿主主题 token）。

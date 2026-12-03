@@ -169,11 +169,20 @@ struct CustomChromeSurfaceCallbacks {
     std::function<void(double x, double y)> onHover;        // 指针在本面上移动
     std::function<void()> onPress;                          // 左键在本面上按下
     std::function<void()> onDoubleClick;                    // 左键双击本面
+    std::function<void()> onHoverEnd;                       // 指针离开本面
 };
 // 设置/清除整窗面模式与回调（幂等；harness 未装覆盖层时无操作）。清除时
 //（fullWindow=false）既有条带行为原样恢复。
 void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,
                                   CustomChromeSurfaceCallbacks callbacks);
+
+// ---- 窗口后端用的原生矩形/激活来源（仅 macOS 实装，其余平台桩）----
+// window_backend.cpp 是纯 C++（不得引 objc/AppKit 头），AppKit 调用收在本组。
+// 坐标语义同 core::window::setWindowRect：x/y = 客户区左上屏幕坐标，width/height =
+// 客户区尺寸，窗口单位（macOS = 点）。失败返回 false（调用方走通用兜底）。
+bool setNativeWindowRect(void* nativeWindowHandle, int x, int y, int width, int height);
+// 本次成为 key 是否由「窗内鼠标按下」引起（焦点回调当拍调用；无法判定 = false）。
+bool nativeWindowActivatedByPointerPress(void* nativeWindowHandle);
 
 // WindowEffect → DWM_SYSTEMBACKDROP_TYPE 值（纯函数，单测/实现共用）。
 // spike 结论（2026-09-22）：DWMSBT_AUTO(0) 不可靠（只画默认标题栏后面、可能

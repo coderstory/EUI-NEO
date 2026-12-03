@@ -346,7 +346,8 @@ void euiChromeReapply(NSWindow* nsWindow);
     }
     _surfaceTracking = [[NSTrackingArea alloc]
         initWithRect:self.bounds
-             options:NSTrackingMouseMoved | NSTrackingActiveAlways
+             options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited |
+                     NSTrackingActiveAlways
                owner:self
             userInfo:nil];
     [self addTrackingArea:_surfaceTracking];
@@ -378,21 +379,32 @@ void euiChromeReapply(NSWindow* nsWindow);
     }
 }
 
+// 离开本面：宿主据此复位 hover 底色（不通知则悬停底色常驻）
+- (void)mouseExited:(NSEvent*)event {
+    (void)event;
+    if (_surfaceMode && _surfaceCallbacks.onHoverEnd) {
+        _surfaceCallbacks.onHoverEnd();
+    }
+}
+
 - (void)mouseDown:(NSEvent*)event {
     NSWindow* win = self.window;
     if (win == nil) {
         return;
     }
-    // 整窗面模式：宿主接管按下/双击（先通知，再按双击次数分发拖拽——拖拽仍
+    // 整窗面模式：宿主接管按下/双击（先通知，再按双击次数分发——拖拽仍
     // 交给系统原生，语义与条带态一致，且保证整面可拖）。
     if (_surfaceMode) {
         if (_surfaceCallbacks.onPress) {
             _surfaceCallbacks.onPress();
         }
         if (event.clickCount >= 2) {
+            // 双击不再落进拖拽模态循环：performWindowDragWithEvent 会吞掉释放，
+            // 宿主展开与系统拖动同时发生（双击后窗口被拖走）
             if (_surfaceCallbacks.onDoubleClick) {
                 _surfaceCallbacks.onDoubleClick();
             }
+            return;
         }
         [win performWindowDragWithEvent:event];
         return;
@@ -1097,6 +1109,45 @@ void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,
     // setSurfaceMode 内部调 reapply → 按模式位重摆（整窗 / 条带），模式位存
     // 视图成员，reapply 每轮读它，resize 不会把整窗面重置回 40pt。
     [overlay setSurfaceMode:(fullWindow ? YES : NO)];
+}
+
+bool setNativeWindowRect(void* nativeWindowHandle, int x, int y, int width, int height) {
+    NSWindow* nsWindow = (__bridge NSWindow*)nativeWindowHandle;
+    if (nsWindow == nil || width <= 0 || height <= 0) {
+        return false;
+    }
+    // x/y 是客户区左上（GLFW 左上原点，外框左缘/顶缘同值）。以当前客户区为基准
+    // 增量平移、一次 setFrame:display:NO 落位：原子，display:NO 让主渲染循环随
+    // 几何事件出帧且豁免 contentMinSize（POC 实证 72×72 不被钳）。AppKit 外框
+    // 左下原点 → 主屏高换算顶缘，客户区 top 与目标 top 之差反向平移到左下系。
+    NSScreen* primary = [[NSScreen screens] firstObject];
+    const CGFloat screenHeight = primary != nil ? NSHeight(primary.frame) : 0.0;
+    const NSRect frame = [nsWindow frame];
+    const int curX = (int)frame.origin.x;
+    const int curY = (int)(screenHeight - (frame.origin.y + frame.size.height));
+    NSRect target = [nsWindow contentRectForFrameRect:frame];
+    target.origin.x += x - curX;
+    target.origin.y += target.size.height - height - (y - curY);
+    target.size.width = width;
+    target.size.height = height;
+    [nsWindow setFrame:[nsWindow frameRectForContentRect:target] display:NO];
+    return true;
+}
+
+bool nativeWindowActivatedByPointerPress(void* nativeWindowHandle) {
+    NSWindow* nsWindow = (__bridge NSWindow*)nativeWindowHandle;
+    if (nsWindow == nil) {
+        return false;
+    }
+    // 依据：macOS 因点击激活时先收 become key、后收 mouseDown，时间戳先后不可靠；
+    // 改为当拍查「左键按下 + 光标在本窗口外框内」。只认左键，避右键菜单误判。
+    if (([NSEvent pressedMouseButtons] & 1UL) == 0UL) {
+        return false;
+    }
+    const NSPoint cursor = [NSEvent mouseLocation];  // 屏幕坐标，左下原点
+    const NSRect frame = [nsWindow frame];
+    return cursor.x >= frame.origin.x && cursor.x < frame.origin.x + frame.size.width &&
+           cursor.y >= frame.origin.y && cursor.y < frame.origin.y + frame.size.height;
 }
 
 void installCustomWindowChrome(void* nativeWindowHandle) {

@@ -847,6 +847,10 @@ void setWindowMinimizeRequestHandler(Handle, MinimizeRequestHandler) {
     // SDL2 后端无自绘壳窗口过程，无 WM_SYSCOMMAND 否决缝
 }
 
+void setWindowCaptionDoubleClickHandler(Handle, CaptionDoubleClickHandler) {
+    // SDL2 后端无自绘壳窗口过程，无 WM_NCLBUTTONDOWN 双击分支
+}
+
 void setCustomWindowChromeSurface(Handle, bool, core::platform::CustomChromeSurfaceCallbacks) {
     // SDL2 后端无 NSView 覆盖层
 }
@@ -898,9 +902,6 @@ bool beginWindowResize(Handle window, WindowResizeEdge edge) {
 #define GLFW_EXPOSE_NATIVE_COCOA
 #endif
 #include <GLFW/glfw3native.h>
-// 本文件是纯 C++（非 ObjC++）：原生改矩形/指针状态经 objc_msgSend 直调 AppKit
-#include <objc/message.h>
-#include <objc/runtime.h>
 #endif
 
 #if defined(__linux__) && !defined(__ANDROID__) && !defined(EUI_GLFW_NO_X11)
@@ -975,6 +976,8 @@ struct ChromeHitTestState {
     bool lastActivationByClick = false;
     // 最小化请求裁决（WM_SYSCOMMAND 的 SC_MINIMIZE）：返回 true = 吞掉最小化
     MinimizeRequestHandler minimizeRequest;
+    // 标题区双击裁决：返回 true = 宿主接管，不执行默认最大化/还原
+    CaptionDoubleClickHandler captionDoubleClick;
 };
 
 std::unordered_map<HWND, ChromeHitTestState*>& chromeHitTestStates() {
@@ -1084,6 +1087,9 @@ LRESULT CALLBACK chromeHitTestWindowProc(HWND hwnd, UINT message, WPARAM wParam,
             // WS_POPUP 无 WS_MAXIMIZEBOX，DefWindowProc 的 NC 双击路径不存在，
             // 必须自己 ShowWindow；最大化落位由 WM_GETMINMAXINFO 钳到工作区
             state->lastCaptionDownTick = 0;
+            if (state->captionDoubleClick && state->captionDoubleClick()) {
+                return 0;  // 宿主接管（未设 handler = 行为不变）
+            }
             ShowWindow(hwnd, IsZoomed(hwnd) != FALSE ? SW_RESTORE : SW_MAXIMIZE);
             return 0;
         }
@@ -1605,64 +1611,15 @@ void setWindowSizeLimits(Handle window, int minWidth, int minHeight, int maxWidt
                             maxHeight > 0 ? maxHeight : GLFW_DONT_CARE);
 }
 
-#if defined(__APPLE__)
-namespace {
-// window_backend.cpp 是纯 C++（非 ObjC++），但 mac 端改矩形/指针状态只有 AppKit
-// 一条路；沿用探针已验证的 objc_msgSend 直调（arm64 结构体返回走 x8 间接返回，
-// 函数指针签名与 NSRect 同构即可正确收发）。
-struct CocoaRect {
-    double x = 0.0;
-    double y = 0.0;
-    double width = 0.0;
-    double height = 0.0;
-};
-struct CocoaPoint {
-    double x = 0.0;
-    double y = 0.0;
-};
-using CocoaRectFn = CocoaRect (*)(id, SEL);
-using CocoaRectArgFn = CocoaRect (*)(id, SEL, CocoaRect);
-using CocoaSetFrameFn = void (*)(id, SEL, CocoaRect, bool);
-using CocoaULongFn = unsigned long (*)(id, SEL);
-using CocoaPointFn = CocoaPoint (*)(id, SEL);
-
-id cocoaWindow(Handle window) {
-    return glfwGetCocoaWindow(static_cast<GLFWwindow*>(window));
-}
-CocoaRect cocoaRect(id nsWindow, const char* name) {
-    return reinterpret_cast<CocoaRectFn>(objc_msgSend)(nsWindow, sel_registerName(name));
-}
-CocoaRect cocoaRectArg(id nsWindow, const char* name, CocoaRect arg) {
-    return reinterpret_cast<CocoaRectArgFn>(objc_msgSend)(nsWindow, sel_registerName(name), arg);
-}
-}  // namespace
-#endif
-
 void setWindowRect(Handle window, int x, int y, int width, int height) {
     if (window == nullptr) {
         return;
     }
     GLFWwindow* glfwWindow = static_cast<GLFWwindow*>(window);
 #if defined(__APPLE__)
-    // macOS：以当前客户区为基准增量平移、一次 setFrame:display:NO 落位（原子；
-    // display:NO 让主渲染循环随几何事件出帧，且豁免 contentMinSize——POC 实证
-    // 72×72 不被钳）。AppKit 外框左下原点，客户区顶 y 随顶左 dy 反向平移。
-    id nsWindow = cocoaWindow(window);
-    if (nsWindow == nullptr) {
-        return;
-    }
-    int curX = 0;
-    int curY = 0;
-    glfwGetWindowPos(glfwWindow, &curX, &curY);
-    CocoaRect target = cocoaRectArg(nsWindow, "contentRectForFrameRect:",
-                                    cocoaRect(nsWindow, "frame"));
-    target.x += x - curX;
-    target.y += target.height - height - (y - curY);
-    target.width = width;
-    target.height = height;
-    const CocoaRect frame = cocoaRectArg(nsWindow, "frameRectForContentRect:", target);
-    reinterpret_cast<CocoaSetFrameFn>(objc_msgSend)(nsWindow, sel_registerName("setFrame:display:"),
-                                                    frame, false);
+    // AppKit 调用在 core/platform/window_effect_macos.mm（本文件是纯 C++）
+    core::platform::setNativeWindowRect(
+        glfwGetCocoaWindow(glfwWindow), x, y, width, height);
 #elif defined(_WIN32)
     // Windows：SetWindowPos 原子改矩形。SWP_NOACTIVATE 不抢焦点、SWP_NOZORDER
     // 不改 z 序、**不带 SWP_FRAMECHANGED**（每帧重算非客户带会抖动）；x/y 是
@@ -1689,28 +1646,9 @@ bool windowActivatedByPointerPress(Handle window) {
     }
     GLFWwindow* glfwWindow = static_cast<GLFWwindow*>(window);
 #if defined(__APPLE__)
-    // 依据：macOS 因点击激活时先收 become key、后收 mouseDown，时间戳先后不可
-    // 靠；改为当拍查「左键按下 + 光标在本窗口外框内」。窗内点击两条件同时成立，
-    // 外部激活时左键位为 0 或光标在窗外；只认左键，避右键菜单被误判。
-    id nsWindow = cocoaWindow(window);
-    if (nsWindow == nullptr) {
-        return false;
-    }
-    Class eventClass = objc_lookUpClass("NSEvent");
-    if (eventClass == nullptr) {
-        return false;
-    }
-    id nsEvent = reinterpret_cast<id>(eventClass);
-    const unsigned long buttons =
-        reinterpret_cast<CocoaULongFn>(objc_msgSend)(nsEvent, sel_registerName("pressedMouseButtons"));
-    if ((buttons & 1UL) == 0UL) {
-        return false;
-    }
-    const CocoaPoint cursor =
-        reinterpret_cast<CocoaPointFn>(objc_msgSend)(nsEvent, sel_registerName("mouseLocation"));
-    const CocoaRect frame = cocoaRect(nsWindow, "frame");
-    return cursor.x >= frame.x && cursor.x < frame.x + frame.width &&
-           cursor.y >= frame.y && cursor.y < frame.y + frame.height;
+    // AppKit 查询在 core/platform/window_effect_macos.mm（本文件是纯 C++）
+    return core::platform::nativeWindowActivatedByPointerPress(
+        glfwGetCocoaWindow(glfwWindow));
 #elif defined(_WIN32)
     // 自绘壳窗口过程的 WM_ACTIVATE 已记录来源（WA_CLICKACTIVE = 窗内鼠标按下
     // 激活，WA_ACTIVE = 其它）；无自绘壳（无该子类）时无法判定 → false。
@@ -2028,6 +1966,27 @@ void setWindowMinimizeRequestHandler(Handle window, MinimizeRequestHandler handl
     state->minimizeRequest = std::move(handler);
 #else
     // 非 Windows 平台无该窗口过程（macOS 最小化由系统/覆盖层自理）
+    (void)window;
+    (void)handler;
+#endif
+}
+
+void setWindowCaptionDoubleClickHandler(Handle window, CaptionDoubleClickHandler handler) {
+#if defined(_WIN32)
+    if (window == nullptr) {
+        return;
+    }
+    HWND hwnd = glfwGetWin32Window(static_cast<GLFWwindow*>(window));
+    if (hwnd == nullptr) {
+        return;
+    }
+    ChromeHitTestState* state = chromeStateFor(hwnd);
+    if (state == nullptr) {
+        // 仅自绘壳窗口过程有标题区双击分支；未装壳注册无操作
+        return;
+    }
+    state->captionDoubleClick = std::move(handler);
+#else
     (void)window;
     (void)handler;
 #endif
