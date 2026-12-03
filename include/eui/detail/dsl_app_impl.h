@@ -381,8 +381,7 @@ bool shouldProceedExit() {
 }
 }
 
-// 显示/还原请求接管槽（app.h setMainWindowRestoreHandler）：showMainWindow 顶部
-// 先问它——返回 true = 宿主已处理，跳过默认恢复路径。空槽 = 默认行为不变。
+// 显示请求接管槽：true = 宿主已处理，跳过默认恢复。空槽 = 行为不变
 inline std::function<bool()>& restoreHandlerSlot() {
     static std::function<bool()> handler;
     return handler;
@@ -392,8 +391,7 @@ void setMainWindowRestoreHandler(std::function<bool()> handler) {
     restoreHandlerSlot() = std::move(handler);
 }
 
-// 主窗焦点回调槽（app.h setMainWindowFocusChangedHandler）：平台焦点回调当拍
-// 同步调用，带激活来源。空槽 = 主窗不转发（默认行为不变）。
+// 主窗焦点回调槽（带激活来源）；空槽 = 不转发（行为不变）
 inline std::function<void(core::window::Handle, bool, WindowActivationSource)>&
 mainWindowFocusHandlerSlot() {
     static std::function<void(core::window::Handle, bool, WindowActivationSource)> handler;
@@ -406,8 +404,7 @@ void setMainWindowFocusChangedHandler(
 }
 
 namespace detail {
-// 消费显示请求前的接管点：未设 handler 或返回 false = 走默认；返回 true =
-// 宿主已处理，调用方跳过 showMainWindow。
+// 显示请求接管点：true = 宿主已处理，调用方跳过 showMainWindow
 bool shouldSkipMainWindowRestore() {
     const std::function<bool()>& handler = restoreHandlerSlot();
     return handler && handler();

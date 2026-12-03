@@ -688,7 +688,7 @@ void setWindowRect(Handle window, int x, int y, int width, int height) {
 }
 
 bool windowActivatedByPointerPress(Handle) {
-    // SDL2 桌面 Linux 无该判定场景（宿主外部激活区分仅 Windows/macOS 消费）
+    // SDL2 无该判定场景
     return false;
 }
 
@@ -970,14 +970,10 @@ struct ChromeHitTestState {
     bool inSizeMoveLoop = false;
     // 重入护栏：活渲染自身级联出的 WM_SIZE/WM_MOVE 不得再入渲染（递归保护）
     bool inLiveRender = false;
-    // 最近一次激活来源（WM_ACTIVATE 记录）：true = 窗内鼠标按下激活
-    //（WA_CLICKACTIVE），false = 其它方式（WA_ACTIVE）。windowActivatedByPointerPress
-    // 读它区分「窗内点击激活」与「外部激活」（Dock/Alt+Tab/程序抢焦点）。
+    // WM_ACTIVATE 记录：true = WA_CLICKACTIVE（窗内按下），供激活来源查询
     bool lastActivationByClick = false;
-    // 最小化请求裁决（WM_SYSCOMMAND 的 SC_MINIMIZE）：返回 true = 吞掉最小化
-    MinimizeRequestHandler minimizeRequest;
-    // 标题区双击裁决：返回 true = 宿主接管，不执行默认最大化/还原
-    CaptionDoubleClickHandler captionDoubleClick;
+    MinimizeRequestHandler minimizeRequest;        // true = 吞掉最小化
+    CaptionDoubleClickHandler captionDoubleClick;  // true = 接管双击
 };
 
 std::unordered_map<HWND, ChromeHitTestState*>& chromeHitTestStates() {
@@ -1183,16 +1179,11 @@ LRESULT CALLBACK chromeHitTestWindowProc(HWND hwnd, UINT message, WPARAM wParam,
         return chained;
     }
     case WM_ACTIVATE:
-        // WA_CLICKACTIVE = 窗内鼠标按下激活，WA_ACTIVE = 其它方式（Dock/Alt+Tab/
-        // 程序抢焦点）。记下来源供焦点回调当拍查询；窗口被停用时同样落值，焦点
-        // 查询只看「成为 key」那次的值，停用事件不影响下一次激活判定。
+        // WA_CLICKACTIVE = 窗内按下激活；供焦点回调当拍查询
         state->lastActivationByClick = LOWORD(wParam) == WA_CLICKACTIVE;
         break;
     case WM_SYSCOMMAND: {
-        // 最小化请求否决：任务栏按钮/系统菜单/窗口钮的最小化最终都落
-        // WM_SYSCOMMAND(SC_MINIMIZE)。WM_SYSCOMMAND 低 4 位是系统保留位，须
-        // 先 & 0xFFF0 取命令码（官方语义）。handler 返回 true = 吞掉本次最小化。
-        // 未设 handler 时完全走既有透传链（行为逐字节不变）。
+        // 最小化否决：低 4 位是系统保留位，先 & 0xFFF0 取命令码；true = 吞掉
         if (state->minimizeRequest &&
             (wParam & 0xFFF0) == SC_MINIMIZE && state->minimizeRequest()) {
             return 0;
@@ -1603,7 +1594,7 @@ void setWindowSizeLimits(Handle window, int minWidth, int minHeight, int maxWidt
     if (window == nullptr) {
         return;
     }
-    // 0 = 该方向不限制（与 WindowCreateRequest 同口径）→ GLFW_DONT_CARE 直透
+    // 0 = 不限制（同 WindowCreateRequest 口径）→ GLFW_DONT_CARE
     glfwSetWindowSizeLimits(static_cast<GLFWwindow*>(window),
                             minWidth > 0 ? minWidth : GLFW_DONT_CARE,
                             minHeight > 0 ? minHeight : GLFW_DONT_CARE,
@@ -1617,13 +1608,13 @@ void setWindowRect(Handle window, int x, int y, int width, int height) {
     }
     GLFWwindow* glfwWindow = static_cast<GLFWwindow*>(window);
 #if defined(__APPLE__)
-    // AppKit 调用在 core/platform/window_effect_macos.mm（本文件是纯 C++）
-    core::platform::setNativeWindowRect(
-        glfwGetCocoaWindow(glfwWindow), x, y, width, height);
+    // AppKit 调用在 core/platform/window_effect_macos.mm（本文件是纯 C++）；
+    // false = 保持原矩形（静默）
+    if (!core::platform::setNativeWindowRect(
+            glfwGetCocoaWindow(glfwWindow), x, y, width, height))
+        return;
 #elif defined(_WIN32)
-    // Windows：SetWindowPos 原子改矩形。SWP_NOACTIVATE 不抢焦点、SWP_NOZORDER
-    // 不改 z 序、**不带 SWP_FRAMECHANGED**（每帧重算非客户带会抖动）；x/y 是
-    // 客户区左上屏幕坐标，故按当前框架内衬反推外框位置与尺寸。
+    // 不带 SWP_FRAMECHANGED（每帧重算非客户带会抖动）；按框架内衬反推外框
     HWND hwnd = glfwGetWin32Window(glfwWindow);
     if (hwnd == nullptr) {
         return;
@@ -1650,8 +1641,7 @@ bool windowActivatedByPointerPress(Handle window) {
     return core::platform::nativeWindowActivatedByPointerPress(
         glfwGetCocoaWindow(glfwWindow));
 #elif defined(_WIN32)
-    // 自绘壳窗口过程的 WM_ACTIVATE 已记录来源（WA_CLICKACTIVE = 窗内鼠标按下
-    // 激活，WA_ACTIVE = 其它）；无自绘壳（无该子类）时无法判定 → false。
+    // 自绘壳 WM_ACTIVATE 已记录来源；无子类时无法判定 → false
     HWND hwnd = glfwGetWin32Window(glfwWindow);
     ChromeHitTestState* state = hwnd != nullptr ? chromeStateFor(hwnd) : nullptr;
     return state != nullptr && state->lastActivationByClick;
@@ -1867,7 +1857,7 @@ void setCustomWindowChromeSurface(Handle window, bool fullWindow,
             std::move(callbacks));
     }
 #else
-    // 非 macOS 无 NSView 覆盖层（Windows 走 WM_NCHITTEST 自绘壳），无整窗面
+    // 非 macOS 无 NSView 覆盖层
     (void)window;
     (void)fullWindow;
     (void)callbacks;
@@ -1960,7 +1950,7 @@ void setWindowMinimizeRequestHandler(Handle window, MinimizeRequestHandler handl
     }
     ChromeHitTestState* state = chromeStateFor(hwnd);
     if (state == nullptr) {
-        // 仅自绘壳窗口过程存在 WM_SYSCOMMAND 否决缝；未装壳注册无操作
+        // 仅自绘壳窗口过程有该否决缝
         return;
     }
     state->minimizeRequest = std::move(handler);
@@ -1982,7 +1972,7 @@ void setWindowCaptionDoubleClickHandler(Handle window, CaptionDoubleClickHandler
     }
     ChromeHitTestState* state = chromeStateFor(hwnd);
     if (state == nullptr) {
-        // 仅自绘壳窗口过程有标题区双击分支；未装壳注册无操作
+        // 仅自绘壳窗口过程有该分支
         return;
     }
     state->captionDoubleClick = std::move(handler);

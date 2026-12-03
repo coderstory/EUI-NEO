@@ -303,16 +303,14 @@ void euiChromeReapply(NSWindow* nsWindow);
 @end
 
 @interface EUIWindowChromeOverlayView : NSView
-// 整窗面模式的指针状态回调（宿主经 setCustomWindowChromeSurface 注入；仅
-// fullWindow 模式下触发）。存 std::function 需 C++ 成员——本视图是 ObjC++ 类。
+// 整窗面模式的指针回调（仅 fullWindow 模式触发）
 - (void)setSurfaceCallbacks:(const core::platform::CustomChromeSurfaceCallbacks&)callbacks;
 - (void)setSurfaceMode:(BOOL)fullWindow;
 - (BOOL)isSurfaceMode;
 @end
 
 @implementation EUIWindowChromeOverlayView {
-    // 整窗面模式：true = 撑满整窗 + 隐藏钮区 + 指针状态回调；false = 默认 40pt
-    // 条带（既有行为）。mode 位在 reapply 里被读，防止 resize 把整窗面重置回条带。
+    // true = 整窗面；reapply 读它，防 resize 回落条带
     BOOL _surfaceMode;
     core::platform::CustomChromeSurfaceCallbacks _surfaceCallbacks;
     NSTrackingArea* _surfaceTracking;
@@ -337,8 +335,7 @@ void euiChromeReapply(NSWindow* nsWindow);
     _surfaceCallbacks = callbacks;
 }
 
-// hover 取 mouseMoved：非 key 窗也要收，故用 ActiveAlways 的 tracking area。每次
-// bounds 变化重装（AppKit 在 resize 时调本方法），条带态与整窗态都能覆盖。
+// ActiveAlways：非 key 窗也收 mouseMoved；bounds 变化重装
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_surfaceTracking != nil) {
@@ -354,10 +351,7 @@ void euiChromeReapply(NSWindow* nsWindow);
 }
 
 
-// 条带其余区域归本层（拖拽/双击），**条带之外必须透给 GL 视图**。
-// P0 回归教训（2026-11-06 老板实测「整个窗体双击都全屏 / 点击全无反应」）：
-// 若本视图 frame 因布局时机被撑成全窗，旧实现 return self 会吞掉整窗事件。
-// 故此处显式自检：点不在本视图 bounds 内一律返回 nil（事件穿透）。
+// 条带其余区域归本层；条带之外必须透给 GL 视图（P0：曾整窗吞掉事件）
 - (NSView*)hitTest:(NSPoint)point {
     // **P0 根因修复（2026-11-06 老板实测「整个窗体双击都全屏 / 点击全无反应」）**：
     // 旧实现 `return hit != nil ? hit : self` —— 当点落在本视图 frame 之外时
@@ -373,13 +367,12 @@ void euiChromeReapply(NSWindow* nsWindow);
 
 - (void)mouseMoved:(NSEvent*)event {
     if (_surfaceMode && _surfaceCallbacks.onHover) {
-        // 客户区逻辑点，原点左上（isFlipped=YES 已翻转），与 DSL 一致
-        NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+            NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
         _surfaceCallbacks.onHover(p.x, p.y);
     }
 }
 
-// 离开本面：宿主据此复位 hover 底色（不通知则悬停底色常驻）
+// 离开本面：宿主复位 hover 底色
 - (void)mouseExited:(NSEvent*)event {
     (void)event;
     if (_surfaceMode && _surfaceCallbacks.onHoverEnd) {
@@ -392,15 +385,13 @@ void euiChromeReapply(NSWindow* nsWindow);
     if (win == nil) {
         return;
     }
-    // 整窗面模式：宿主接管按下/双击（先通知，再按双击次数分发——拖拽仍
-    // 交给系统原生，语义与条带态一致，且保证整面可拖）。
+    // 整窗面：先通知宿主，单击再交系统原生拖拽
     if (_surfaceMode) {
         if (_surfaceCallbacks.onPress) {
             _surfaceCallbacks.onPress();
         }
         if (event.clickCount >= 2) {
-            // 双击不再落进拖拽模态循环：performWindowDragWithEvent 会吞掉释放，
-            // 宿主展开与系统拖动同时发生（双击后窗口被拖走）
+            // 双击不进拖拽模态循环（否则宿主展开后被拖走）
             if (_surfaceCallbacks.onDoubleClick) {
                 _surfaceCallbacks.onDoubleClick();
             }
@@ -427,7 +418,7 @@ void euiChromeReapply(NSWindow* nsWindow);
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    // 本类带 C++ 成员（_surfaceCallbacks 等），非 ARC 编译下必须显式回父类
+    // 非 ARC：带 C++ 成员须显式回父类
     [super dealloc];
 }
 
@@ -459,9 +450,7 @@ void euiChromeReapply(NSWindow* nsWindow) {
     }
     if (!fullscreen) {
         NSRect bounds = [nsWindow contentView].bounds;
-        // 整窗面模式（宿主经 setCustomWindowChromeSurface 置位）优先于默认条带：
-        // 撑满整窗、隐藏三钮热区，reapply 每轮都按模式位重摆（否则 resize 会把
-        // 整窗面重置回 40pt 条带）。
+        // 整窗面优先于条带：撑满整窗、隐藏三钮
         const BOOL surfaceMode = [overlay isSurfaceMode];
         NSRect frame;
         if (surfaceMode) {
@@ -1106,8 +1095,7 @@ void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,
         return;  // 未装自绘壳：无覆盖层可设，静默无操作
     }
     [overlay setSurfaceCallbacks:callbacks];
-    // setSurfaceMode 内部调 reapply → 按模式位重摆（整窗 / 条带），模式位存
-    // 视图成员，reapply 每轮读它，resize 不会把整窗面重置回 40pt。
+    // setSurfaceMode 内部 reapply 按模式位重摆
     [overlay setSurfaceMode:(fullWindow ? YES : NO)];
 }
 
@@ -1116,12 +1104,10 @@ bool setNativeWindowRect(void* nativeWindowHandle, int x, int y, int width, int 
     if (nsWindow == nil || width <= 0 || height <= 0) {
         return false;
     }
-    // x/y 是客户区左上（GLFW 左上原点，外框左缘/顶缘同值）。以当前客户区为基准
-    // 增量平移、一次 setFrame:display:NO 落位：原子，display:NO 让主渲染循环随
-    // 几何事件出帧且豁免 contentMinSize（POC 实证 72×72 不被钳）。AppKit 外框
-    // 左下原点 → 主屏高换算顶缘，客户区 top 与目标 top 之差反向平移到左下系。
-    NSScreen* primary = [[NSScreen screens] firstObject];
-    const CGFloat screenHeight = primary != nil ? NSHeight(primary.frame) : 0.0;
+    // display:NO 让主循环随几何事件出帧且豁免 contentMinSize（POC：72×72 不被钳）；
+    // 按客户区 top 差平移到 AppKit 左下系。
+    // 与 GLFW _glfwTransformYCocoa 同源；两处 −1 在本折算里相消
+    const CGFloat screenHeight = CGDisplayBounds(CGMainDisplayID()).size.height;
     const NSRect frame = [nsWindow frame];
     const int curX = (int)frame.origin.x;
     const int curY = (int)(screenHeight - (frame.origin.y + frame.size.height));
@@ -1139,8 +1125,7 @@ bool nativeWindowActivatedByPointerPress(void* nativeWindowHandle) {
     if (nsWindow == nil) {
         return false;
     }
-    // 依据：macOS 因点击激活时先收 become key、后收 mouseDown，时间戳先后不可靠；
-    // 改为当拍查「左键按下 + 光标在本窗口外框内」。只认左键，避右键菜单误判。
+    // become key 与 mouseDown 先后不可靠：当拍查「左键按下 + 光标在框内」
     if (([NSEvent pressedMouseButtons] & 1UL) == 0UL) {
         return false;
     }

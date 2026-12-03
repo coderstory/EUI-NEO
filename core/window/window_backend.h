@@ -54,15 +54,12 @@ void getWindowPos(Handle window, int& x, int& y);
 // 同 createWindow 的 request.width/height 口径）。styled 菜单组头折叠/
 // 展开时按实际行数即时回收/补高窗高（此前窗口尺寸创建期定死）。
 void setWindowSize(Handle window, int width, int height);
-// 运行时改客户区尺寸上下限（0 = 不限制）。单位随平台口径：Windows 物理像素
-//（WM_GETMINMAXINFO 会按当前下限钳制一切改尺寸——先缩后放的过渡必须先降下限
-// 再发第一帧）；macOS 内容点（glfwSetWindowSizeLimits 直透，无 DPI 换算）。
+// 改尺寸上下限（0 = 不限制）。Win 物理像素（WM_GETMINMAXINFO 钳一切改尺寸，
+// 先缩后放须先降下限）；mac 内容点。
 void setWindowSizeLimits(Handle window, int minWidth, int minHeight, int maxWidth, int maxHeight);
-// 一次调用改窗口屏幕位置与客户区尺寸（x/y 屏幕坐标、翘上原点=GLFW 语义）。
-// mac setFrame:display:NO（豁免 contentMinSize）；win SetWindowPos(NOACTIVATE|
-// NOZORDER)；其余平台退化为 setWindowPos + setWindowSize。
+// 原子改位置与尺寸（GLFW 语义）：mac setFrame:display:NO、win SetWindowPos、其余两次调用。
 void setWindowRect(Handle window, int x, int y, int width, int height);
-// 本次成为 key 窗口是否由「窗内鼠标按下」引起（焦点回调当拍调用；无法判定=false）。
+// key 是否由窗内按下引起（当拍调用）；无法判定 = false
 bool windowActivatedByPointerPress(Handle window);
 // 请求关闭窗口（子窗口：主循环下一帧走正常 prune/destroy 路径；
 // 主窗口：等同用户点关闭按钮——托盘模式下走隐藏到托盘语义）
@@ -177,14 +174,8 @@ bool windowIsMaximized(Handle window);
 // 宿主据此在自绘壳全屏态让出标题条占位（need:140）。
 bool windowIsFullscreen(Handle window);
 
-// 标题栏命中回调：坐标/尺寸均为客户区**物理像素**，原点=窗口左上；返回 true =
-// 该点属于标题栏拖拽区。仅 Windows 实装——WM_NCHITTEST 按回调返回 HTCAPTION
-// 后系统原生接管拖拽与 Aero Snap；WM_NCLBUTTONDOWN 掐表判双击切最大化/还原
-//（GLFW 窗口类无 CS_DBLCLKS，系统不会派发 NC 双击消息）；八向边缘 resize
-// 热区 + 方向光标由本层按系统度量自理，**热区命中优先于回调**（标题栏贴边处
-// 应 resize 而非拖拽），仅在 resizable 且未最大化时生效。回调在主线程触发，
-// 必须快速返回（每次鼠标移动都会进来）。resizable=false 时八向热区不生效。
-// handler 为空函数 = 卸载；对未创建/有边框窗口调用为安全无操作。
+// 标题栏命中（物理像素，左上原点）：true = 拖拽区 → HTCAPTION。仅 Windows；
+// 边缘热区优先于本回调；主线程高频调用须快返回；空 handler = 卸载。
 using CaptionHitTestHandler = std::function<bool(int x, int y, int width, int height, bool maximized)>;
 void setWindowCaptionHitTestHandler(Handle window, CaptionHitTestHandler handler, bool resizable);
 
@@ -200,17 +191,11 @@ void setWindowCaptionHitTestHandler(Handle window, CaptionHitTestHandler handler
 using LiveRenderHandler = std::function<void()>;
 void setWindowLiveRenderHandler(Handle window, LiveRenderHandler handler);
 
-// 最小化请求裁决（自绘壳窗口过程）：用户在系统层面发起最小化时（任务栏/系统
-// 菜单/窗口钮，均落 WM_SYSCOMMAND 的 SC_MINIMIZE）先问它——true = 吞掉本次
-// 最小化。未设 handler = 行为逐字节不变。须在 setWindowCaptionHitTestHandler
-// 之后注册；空函数 = 注销。非 Windows 平台无操作。
+// 最小化裁决：SC_MINIMIZE 前询问，true = 吞掉；非 Windows 无操作。
 using MinimizeRequestHandler = std::function<bool()>;
 void setWindowMinimizeRequestHandler(Handle window, MinimizeRequestHandler handler);
 
-// 标题区双击裁决（自绘壳窗口过程）：标题条带内双击默认最大化/还原，宿主可
-// 接管改判（例如把极小窗的整窗双击改判成自己的动作）。返回 true = 已接管，
-// 框架不执行默认最大化/还原。未设 handler = 行为逐字节不变。须在
-// setWindowCaptionHitTestHandler 之后注册；空函数 = 注销。非 Windows 平台无操作。
+// 标题区双击裁决：true = 宿主接管，不执行默认最大化/还原；非 Windows 无操作。
 using CaptionDoubleClickHandler = std::function<bool()>;
 void setWindowCaptionDoubleClickHandler(Handle window, CaptionDoubleClickHandler handler);
 
@@ -220,9 +205,8 @@ void setWindowCaptionDoubleClickHandler(Handle window, CaptionDoubleClickHandler
 // 详见 core/platform/window_effect.h 同名契约区。
 void installCustomWindowChrome(Handle window);
 void setCustomTitlebarSkin(Handle window, const core::platform::CustomTitlebarSkin& skin);
-// 自绘壳覆盖层「整窗面」模式 + 指针状态回调（仅在 macOS 自绘壳上实装；须先
-// installCustomWindowChrome）。fullWindow=true 时覆盖层撑满整窗、钮区隐藏，
-// reapply 按模式位重摆不回落 40pt；回调仅该模式触发。非 macOS / 未装壳为无操作。
+// 自绘壳「整窗面」+ 指针回调（仅 macOS，须先 installCustomWindowChrome）：true 时
+// 覆盖层撑满整窗、钮区隐藏、reapply 不回落 40pt；非 macOS/未装壳无操作。
 void setCustomWindowChromeSurface(Handle window, bool fullWindow,
                                   core::platform::CustomChromeSurfaceCallbacks callbacks);
 

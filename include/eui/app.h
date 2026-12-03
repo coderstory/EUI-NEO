@@ -189,23 +189,13 @@ void setQuitGuard(std::function<bool()> guard);
  */
 void requestShow();
 
-/**
- * @brief 显示/还原请求接管（宿主自行处理「显示主窗口」）：true = 宿主已处理，
- * 跳过默认恢复路径。
- *
- * 覆盖托盘 Show、macOS Dock reopen、app::requestShow 三路（都收敛到主循环的
- * showMainWindow）。未设 handler = 行为与不设时逐字节一致。handler 在主线程、
- * 主循环消费显示请求的位置同步调用，须快速返回。
- */
+// 显示/还原请求接管（托盘 Show / Dock reopen / requestShow 三路）：true = 宿主
+// 已处理，跳过默认恢复。未设 handler = 行为不变；主线程同步调用，须快速返回。
+
 void setMainWindowRestoreHandler(std::function<bool()> handler);
-/**
- * @brief 注册主窗焦点变化回调（主窗激活/失焦；子窗走 DslWindowConfig）。
- *
- * 与子窗的 onWindowFocusChanged 同语义，但额外给出激活来源：source 只在
- * focused=true 时有意义，PointerPress = 窗内鼠标按下引起的激活，External =
- * 其它一切激活（Dock / Alt+Tab / 程序抢焦点）。未设 handler = 行为不变。
- * 回调在平台焦点事件当拍同步触发（主线程），须快速返回；不得在回调内销毁窗口。
- */
+// 主窗焦点回调（含激活来源：PointerPress = 窗内按下，External = 其它）。
+// 焦点事件当拍同步触发，须快速返回、不得销毁窗口；未设 handler = 行为不变。
+
 void setMainWindowFocusChangedHandler(
     std::function<void(core::window::Handle, bool focused, WindowActivationSource source)> handler);
 
