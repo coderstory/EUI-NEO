@@ -568,7 +568,6 @@ private:
     std::uint64_t revision_ = 0;
     std::size_t first_ = 0, last_ = std::numeric_limits<std::size_t>::max();
     float minimum_ = 0, maximum_ = 1;
-    bool realtime_ = false;
     bool hasLabels_ = false;
     std::vector<std::string> labels_ = {"Jan", "Feb", "Mar", "Apr", "May", "Jun"};
     LineChartStyle style_;

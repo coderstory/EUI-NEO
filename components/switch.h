@@ -169,7 +169,6 @@ private:
     core::dsl::Ui& ui_;
     std::string id_;
     std::string accessibleName_;
-    bool disabled_ = false;
     SwitchStyle style_;
     theme::ThemeMetricTokens metrics_;
     core::Transition transition_ = core::Transition::make(0.18f, core::Ease::OutCubic);

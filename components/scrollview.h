@@ -236,7 +236,6 @@ private:
     float width_ = 320.0f;
     float height_ = 220.0f;
     float offset_ = 0.0f;
-    float contentHeight_ = -1.0f;
     bool composeOnScroll_ = false;
     float gap_ = 0.0f;
     float step_ = 0.0f;
