@@ -443,7 +443,13 @@ inline void Runtime::updateKeyInput(const std::vector<KeyEvent>& events) {
         const Element* focused = focusedId_.empty() ? nullptr : ui_.find(focusedId_);
         if (focused && isElementInDisabledTree(focusedId_)) { setFocusedId({}); focused = nullptr; }
         bool handled = false;
-        if (key.isDown() && key.key == InputKey::Tab && !key.modifiers.control && !key.modifiers.alt && !key.modifiers.super) {
+        // Tab 焦点循环的例外（DevDesk bug#601）：焦点元素 tabStop=false（自管 Tab 的
+        // 入口，如终端网格/代码编辑器）时，Tab 是该元素的输入而非遍历键——不在此
+        // moveFocus 吞掉，落下方常规 onKeyEvent 派发；元素未处理也不回退遍历
+        //（退出循环 = 把 Tab 的语义交给它，终端里裸 Tab 必须恒为 \t）。
+        const bool tabTraversable = !(focused != nullptr && !focused->tabStop);
+        if (tabTraversable && key.isDown() && key.key == InputKey::Tab &&
+            !key.modifiers.control && !key.modifiers.alt && !key.modifiers.super) {
             moveFocus(key.modifiers.shift);
             continue;
         }
