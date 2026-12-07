@@ -461,6 +461,9 @@ void euiChromeReapply(NSWindow* nsWindow) {
         } else {
             frame = overlay.frame;
             frame.size.width = bounds.size.width;
+            // 高度必须显式复位：整窗面模式会把 frame 撑成 bounds，高度若不重置
+            // 会残留整窗高，条带从标题栏位置向上溢出窗口，两钮落到窗口外看不见
+            frame.size.height = kChromeBarHeight;
             frame.origin.y = bounds.size.height - kChromeBarHeight;
             for (NSView* child in overlay.subviews) {
                 child.hidden = NO;
