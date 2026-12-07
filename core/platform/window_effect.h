@@ -161,6 +161,9 @@ struct CustomChromeSurfaceCallbacks {
     std::function<void()> onPress;                          // 左键在本面上按下
     std::function<void()> onDoubleClick;                    // 左键双击本面
     std::function<void()> onHoverEnd;                       // 指针离开本面
+    // 右键抬键本面；坐标为屏幕物理像素（菜单锚口径，与 lParam 同空间）。
+    // Windows 实现（bug#595）；mac 覆盖层未接线（默认空 = 不触发）。
+    std::function<void(double screenX, double screenY)> onContextMenu;
 };
 // 设置/清除整窗面模式与回调（幂等；未装覆盖层时无操作）。
 void setCustomWindowChromeSurface(void* nativeWindowHandle, bool fullWindow,

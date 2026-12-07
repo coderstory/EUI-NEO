@@ -974,6 +974,13 @@ struct ChromeHitTestState {
     bool lastActivationByClick = false;
     MinimizeRequestHandler minimizeRequest;        // true = 吞掉最小化
     CaptionDoubleClickHandler captionDoubleClick;  // true = 接管双击
+    // 整窗面模式（bug#595，mac NSView 覆盖层的 Windows 等价）：true = 全窗
+    // HTCAPTION、交互四回调由 NC 消息驱动、拖动交系统 SC_MOVE 原生环。稳态
+    // 小窗（如 logo 坍缩）上 EUI 客户区派发链不可达，整窗归本面是唯一可靠交互路
+    bool surfaceMode = false;
+    core::platform::CustomChromeSurfaceCallbacks surfaceCallbacks;
+    // WM_NCMOUSELEAVE 依赖 TrackMouseEvent 订阅（一次性，进 NC 区续订）
+    bool ncMouseTracking = false;
 };
 
 std::unordered_map<HWND, ChromeHitTestState*>& chromeHitTestStates() {
@@ -1003,6 +1010,13 @@ LRESULT chromeHitTestFor(HWND hwnd, ChromeHitTestState* state, LPARAM lParam) {
         return HTCLIENT;
     }
     const bool maximized = IsZoomed(hwnd) != FALSE;
+    // 整窗面模式（bug#595）：全窗归 caption 面——拖动走系统原生 SC_MOVE、
+    // 双击/右键/hover 由 proc 的 NC 分支派发。边缘热区不启用：surface 窗通常
+    // min=max 锁死（如 logo 坍缩 72 单位小窗），resize 无意义，而 9px 边带 +
+    // 13px 角区在 71px 小窗上占 ~45% 面积，只会吃掉交互。
+    if (state->surfaceMode) {
+        return HTCAPTION;
+    }
     // 边缘热区厚度用系统度量（SIZEFRAME+PADDEDBORDER，与装饰窗的命中带一致，
     // 高 DPI 下自动随缩放）；角区再扩一档 SIZEFRAME（系统惯例角区更好命中）。
     // 最大化时整体失效——系统最大化窗格不允许边缘 resize，这里对齐。
@@ -1083,14 +1097,69 @@ LRESULT CALLBACK chromeHitTestWindowProc(HWND hwnd, UINT message, WPARAM wParam,
             // WS_POPUP 无 WS_MAXIMIZEBOX，DefWindowProc 的 NC 双击路径不存在，
             // 必须自己 ShowWindow；最大化落位由 WM_GETMINMAXINFO 钳到工作区
             state->lastCaptionDownTick = 0;
+            // 整窗面模式（bug#595）：双击优先交 surface 回调（宿主如 logo 坍缩
+            // 的展开）；未设 surface 回调才走 caption 双击 handler / 最大化
+            if (state->surfaceMode && state->surfaceCallbacks.onDoubleClick) {
+                state->surfaceCallbacks.onDoubleClick();
+                return 0;
+            }
             if (state->captionDoubleClick && state->captionDoubleClick()) {
                 return 0;  // 宿主接管（未设 handler = 行为不变）
             }
             ShowWindow(hwnd, IsZoomed(hwnd) != FALSE ? SW_RESTORE : SW_MAXIMIZE);
             return 0;
         }
+        // 整窗面模式（bug#595）：每次左键按下先报 press（对齐 mac 覆盖层
+        // mouseDown 分发）；单击随后透传 DefWindowProc 起原生 SC_MOVE 拖动
+        if (state->surfaceMode && state->surfaceCallbacks.onPress) {
+            state->surfaceCallbacks.onPress();
+        }
         break;  // 单击：透传 → DefWindowProc 起 SC_MOVE 拖拽模态循环
     }
+    case WM_NCMOUSEMOVE: {
+        // 整窗面模式（bug#595）：NC 区 hover = mac tracking area 的 Windows 等
+        // 价。WM_NCMOUSELEAVE 是一次性订阅消息，每次进 NC 区都要续订。
+        // 回调先于链调（CallWindowProcW 链上的 DefWindowProc 可能级联
+        // WM_SETCURSOR/WM_NCHITTEST 重入，先干正事再转发零歧义）
+        if (state->surfaceMode && state->surfaceCallbacks.onHover) {
+            if (!state->ncMouseTracking) {
+                TRACKMOUSEEVENT track{};
+                track.cbSize = sizeof(track);
+                track.dwFlags = TME_NONCLIENT | TME_LEAVE;
+                track.hwndTrack = hwnd;
+                if (TrackMouseEvent(&track) != FALSE) {
+                    state->ncMouseTracking = true;
+                }
+            }
+            POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            // 契约：客户区逻辑点（÷窗口 DPI 缩放，与 mac 覆盖层同口径）。
+            // ScreenToClient 失败不丢回调（坐标兜 0）：宿主 hover 回调不依赖坐标
+            // 精度，漏调比坐标偏差伤得多（logo595 实测教训）
+            const bool ok = ScreenToClient(hwnd, &pt) != FALSE;
+            if (!ok) pt = {0, 0};
+            const UINT dpi = GetDpiForWindow(hwnd);
+            const double scale = dpi > 0 ? static_cast<double>(dpi) / 96.0 : 1.0;
+            state->surfaceCallbacks.onHover(static_cast<double>(pt.x) / scale,
+                                            static_cast<double>(pt.y) / scale);
+        }
+        return CallWindowProcW(state->previousProc, hwnd, message, wParam, lParam);
+    }
+    case WM_NCMOUSELEAVE:
+        state->ncMouseTracking = false;
+        if (state->surfaceMode && state->surfaceCallbacks.onHoverEnd) {
+            state->surfaceCallbacks.onHoverEnd();
+        }
+        break;
+    case WM_NCRBUTTONUP:
+        // 整窗面模式（bug#595）：右键菜单锚 = lParam 屏幕物理像素（与托盘
+        // 同口径）；吞掉消息防 DefWindowProc 的系统菜单路径
+        if (state->surfaceMode && state->surfaceCallbacks.onContextMenu) {
+            state->surfaceCallbacks.onContextMenu(
+                static_cast<double>(GET_X_LPARAM(lParam)),
+                static_cast<double>(GET_Y_LPARAM(lParam)));
+            return 0;
+        }
+        break;
     case WM_GETMINMAXINFO: {
         // WS_POPUP 最大化默认盖满整屏（含任务栏）——钳回所在显示器工作区。
         // 先透传让 GLFW 落 min/max track 尺寸，再只覆盖 ptMax 三元组。
@@ -1171,6 +1240,17 @@ LRESULT CALLBACK chromeHitTestWindowProc(HWND hwnd, UINT message, WPARAM wParam,
         // 进（程序化 SetWindowPos 零行为变化）、渲染中级联消息不递归。
         const LRESULT chained =
             CallWindowProcW(state->previousProc, hwnd, message, wParam, lParam);
+        if (message == WM_SIZE && wParam == SIZE_MINIMIZED && state->surfaceMode) {
+            // 整窗面模式的最小化兜底（bug#595）：Win11 任务栏按钮的最小化不向
+            // 目标窗投递 WM_SYSCOMMAND（E4 否决拦不到，真机实测 rect=-23631
+            // 仍被 iconic）。surface 语义（logo 态）= 恢复并按双击处理（展开），
+            // 与 E4 对 SC_MINIMIZE 的语义对齐
+            ShowWindow(hwnd, SW_RESTORE);
+            if (state->surfaceCallbacks.onDoubleClick) {
+                state->surfaceCallbacks.onDoubleClick();
+            }
+            return chained;
+        }
         if (state->inSizeMoveLoop && state->liveRender && !state->inLiveRender) {
             state->inLiveRender = true;
             state->liveRender();
@@ -1856,8 +1936,21 @@ void setCustomWindowChromeSurface(Handle window, bool fullWindow,
             glfwGetCocoaWindow(static_cast<GLFWwindow*>(window)), fullWindow,
             std::move(callbacks));
     }
+#elif defined(_WIN32)
+    // Windows（bug#595）：整窗面模式落到 chrome 子类 proc——全窗 HTCAPTION、
+    // hover/press/双击/右键四回调由 NC 消息驱动、拖动交系统 SC_MOVE。幂等；
+    // 未装 chrome proc 的窗（如 SDL2/无 caption 回调）静默无操作
+    if (window != nullptr) {
+        if (ChromeHitTestState* state =
+                chromeStateFor(glfwGetWin32Window(static_cast<GLFWwindow*>(window)))) {
+            state->surfaceMode = fullWindow;
+            state->surfaceCallbacks = std::move(callbacks);
+            if (!fullWindow) {
+                state->ncMouseTracking = false;
+            }
+        }
+    }
 #else
-    // 非 macOS 无 NSView 覆盖层
     (void)window;
     (void)fullWindow;
     (void)callbacks;
