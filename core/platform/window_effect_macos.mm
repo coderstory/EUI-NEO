@@ -41,6 +41,7 @@
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 
+#include "platform.h"
 #include "window_effect.h"
 
 #include <cstdio>
@@ -412,7 +413,12 @@ void euiChromeReapply(NSWindow* nsWindow);
 
 // 重挂钩子统一入口：全屏进出 / resize / key 变化 / 系统属性变更 / title KVO
 - (void)chromeWindowNotification:(NSNotification*)notification {
-    (void)notification;
+    // 遮挡状态翻转（锁屏 / 被完全遮挡 / 切回原 Space）时主循环通常正阻塞在等
+    // 事件，而这类翻转本身可能不产生任何 NSEvent：不在这里请求一帧，挂在帧上
+    // 的重估就要等到下一次用户输入才发生。本回调由 AppKit 在主线程派发。
+    if ([notification.name isEqualToString:NSWindowDidChangeOcclusionStateNotification]) {
+        core::platform::requestUiUpdate();
+    }
     euiChromeReapply(self.window);
 }
 
